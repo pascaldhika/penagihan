@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 
 require_once 'helper/connection.php';
+require_once 'helper/auth.php';
 
 // ---------- Konfigurasi ----------
 const MAX_ATTEMPTS_IP   = 5;    // gagal per IP dalam jendela waktu
@@ -35,10 +36,14 @@ header('X-Frame-Options: DENY');
 header('Referrer-Policy: same-origin');
 header('Cache-Control: no-store');
 
-// Sudah login → langsung ke dashboard
+// Sudah login → langsung ke halaman sesuai role
 if (!empty($_SESSION['login'])) {
-    header('Location: index.php');
-    exit;
+    $home = homeUrl(roleOf((array)$_SESSION['login']));
+    if ($home !== '') {
+        header('Location: ' . $home);
+        exit;
+    }
+    $_SESSION = []; // role tidak dikenal → paksa login ulang
 }
 
 if (empty($_SESSION['csrf'])) {
@@ -122,8 +127,10 @@ try {
             // Tetap jalankan verifikasi walau user tidak ada (mencegah timing attack / user enumeration)
             $hash = $row['password'] ?? password_hash('dummy-password', PASSWORD_DEFAULT);
             $ok   = password_verify($password, $hash) && $row !== null;
+            $home = $ok ? homeUrl(roleOf($row)) : '';
+            $noAccess = $ok && $home === ''; // password benar tapi role tidak dikenal
 
-            if ($ok) {
+            if ($ok && !$noAccess) {
                 // Upgrade hash otomatis jika algoritma/cost sudah usang
                 if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {
                     $new = password_hash($password, PASSWORD_DEFAULT);
@@ -144,9 +151,13 @@ try {
                 $_SESSION['login']         = $row;
                 $_SESSION['last_activity'] = time();
                 $_SESSION['csrf']          = bin2hex(random_bytes(32));
-                header('Location: index.php');
+                header('Location: ' . $home);
                 exit;
             }
+
+            if ($noAccess) {
+                $error = 'Akun Anda belum memiliki hak akses. Hubungi administrator.';
+            } else {
 
             // Gagal: catat percobaan
             $ins = $connection->prepare('INSERT INTO login_attempts (ip, username, attempted_at) VALUES (?, ?, NOW())');
@@ -163,6 +174,7 @@ try {
             $error  = $locked > 0
                 ? 'Terlalu banyak percobaan login.'
                 : 'Username atau password salah.';
+            }
         }
     }
 } catch (Throwable $ex) {

@@ -4,14 +4,21 @@ declare(strict_types=1);
 /**
  * helper/auth.php — dipakai semua halaman yang butuh login.
  *
- * Cara pakai (tidak berubah dari sebelumnya):
  *   require_once '../helper/auth.php';
- *   isLogin();
+ *   isLogin();                          // wajib login
+ *   requireRole(['admin', 'user']);     // (opsional) batasi per role
  *
- * Catatan: jika auth.php lama Anda punya fungsi lain (mis. isAdmin()), pindahkan ke file ini.
+ * Jika auth.php lama punya fungsi lain, pindahkan ke file ini.
  */
 
 const IDLE_TIMEOUT = 30 * 60; // logout otomatis setelah 30 menit tidak aktif
+
+/** Halaman tujuan tiap role, relatif terhadap root aplikasi. Sesuaikan nama folder bila berbeda. */
+const ROLE_HOME = [
+    'admin'     => '/dashboard/index.php',
+    'user'      => '/dashboard/index.php',
+    'ekspedisi' => '/ekspedisi/index.php',
+];
 
 function startSecureSession(): void
 {
@@ -25,15 +32,32 @@ function startSecureSession(): void
     session_start();
 }
 
-/** URL login.php yang benar dari folder mana pun (root aplikasi = folder induk helper/). */
-function loginUrl(): string
+/** Path web root aplikasi (folder induk helper/), mis. "" atau "/penagihan". */
+function appBasePath(): string
 {
     $root = realpath((string)($_SERVER['DOCUMENT_ROOT'] ?? ''));
     $app  = realpath(dirname(__DIR__));
-    if ($root && $app && strpos($app, $root) === 0) {
-        return str_replace('\\', '/', substr($app, strlen($root))) . '/login.php';
+    if ($root && $app && stripos($app, $root) === 0) {
+        return rtrim(str_replace('\\', '/', substr($app, strlen($root))), '/');
     }
-    return '../login.php';
+    return '';
+}
+
+function loginUrl(): string
+{
+    return appBasePath() . '/login.php';
+}
+
+/** Role user (huruf kecil) dari baris tabel user / data sesi. */
+function roleOf(array $user): string
+{
+    return strtolower(trim((string)($user['role'] ?? '')));
+}
+
+/** URL halaman utama untuk sebuah role; string kosong jika role tidak dikenal. */
+function homeUrl(string $role): string
+{
+    return isset(ROLE_HOME[$role]) ? appBasePath() . ROLE_HOME[$role] : '';
 }
 
 function destroySession(): void
@@ -55,7 +79,19 @@ function currentUser(): array
     return is_array($u) ? $u : [];
 }
 
-/** Guard: panggil di awal halaman. Jika belum login / sesi habis → ke halaman login. */
+/** ID user yang login (kolom id / user_id / id_user), atau null. */
+function userId(): ?string
+{
+    $u = currentUser();
+    foreach (['id', 'user_id', 'id_user'] as $k) {
+        if (isset($u[$k]) && $u[$k] !== '') {
+            return (string)$u[$k];
+        }
+    }
+    return null;
+}
+
+/** Guard: panggil di awal halaman. Belum login / sesi habis → ke halaman login. */
 function isLogin(): void
 {
     startSecureSession();
@@ -75,4 +111,20 @@ function isLogin(): void
     }
 
     $_SESSION['last_activity'] = time();
+}
+
+/** Batasi halaman untuk role tertentu; role lain dialihkan ke halaman miliknya. */
+function requireRole(array $allowed): void
+{
+    $role = roleOf(currentUser());
+    if (in_array($role, $allowed, true)) {
+        return;
+    }
+    $home = homeUrl($role);
+    if ($home === '') { // role tidak dikenal → keluarkan
+        destroySession();
+        $home = loginUrl();
+    }
+    header('Location: ' . $home);
+    exit;
 }
