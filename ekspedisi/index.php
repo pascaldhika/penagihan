@@ -142,6 +142,10 @@ $count   = count($rows);
 
     <main class="wrap">
 
+        <?php if (isset($_GET['saved'])): ?>
+            <div class="notice ok" role="status">Status berhasil disimpan.</div>
+        <?php endif; ?>
+
         <form class="search" method="get" action="" role="search">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
             <input type="search" name="q" value="<?= h($q) ?>" placeholder="Cari nopol, nama, atau alamat" aria-label="Cari surat" maxlength="80" enterkeyhint="search" autocomplete="off">

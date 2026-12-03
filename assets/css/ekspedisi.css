@@ -145,3 +145,76 @@ a { color: inherit; }
 	html { scroll-behavior: auto; }
 	*, *::before, *::after { transition: none !important; }
 }
+/* ===== Halaman Isi Status ===== */
+.who .icon-btn { margin-right: -4px; }
+.info { margin-bottom: 18px; }
+.info .name { margin-bottom: 8px; }
+.info .addr { margin-bottom: 14px; }
+.info-grid { margin: 0; padding-top: 14px; border-top: 1px dashed var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.info-grid dt { font-size: .75rem; color: var(--dim); }
+.info-grid dd { margin: 2px 0 0; font-weight: 600; font-size: .95rem; overflow-wrap: anywhere; }
+
+.form { display: grid; gap: 20px; }
+.field { border: 0; margin: 0; padding: 0; min-width: 0; }
+.label { display: block; padding: 0; margin-bottom: 8px; font-weight: 700; font-size: .92rem; }
+.label small { font-weight: 500; color: var(--dim); }
+.req { color: var(--danger); }
+.hint { margin: 8px 0 0; font-size: .8rem; color: var(--dim); }
+
+.input {
+	width: 100%; height: 52px; padding: 0 16px; font: inherit; font-size: 16px;
+	color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 14px;
+}
+.input::placeholder { color: var(--dim); }
+.input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--glow); }
+
+/* Pilihan status */
+.status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.opt { position: relative; display: block; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.opt input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.opt span {
+	min-height: 52px; padding: 8px 12px; display: flex; align-items: center; justify-content: center; text-align: center;
+	font-weight: 600; font-size: .92rem; line-height: 1.25; border-radius: 14px;
+	color: var(--ink); background: var(--field); border: 1px solid var(--btn-line); transition: all .15s ease;
+}
+.opt input:checked + span { color: var(--on-accent); background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; font-weight: 800; }
+.opt input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Foto */
+.photo {
+	display: block; position: relative; overflow: hidden; min-height: 150px; border-radius: 16px; cursor: pointer;
+	border: 2px dashed var(--btn-line); background: var(--field);
+}
+.photo img { display: block; width: 100%; max-height: 320px; object-fit: cover; }
+.photo-empty { min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 700; color: var(--accent-2); }
+.photo-empty svg { width: 34px; height: 34px; }
+.photo-empty.has-img { display: none; }
+.file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.file-input:focus-visible + .hint, .photo:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* GPS */
+.gps {
+	display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px;
+	background: var(--field); border: 1px solid var(--line);
+}
+.gps > svg { flex: none; width: 26px; height: 26px; color: var(--dim); }
+.gps-body { flex: 1; min-width: 0; }
+.gps-text { margin: 0; font-weight: 700; font-size: .92rem; }
+.gps-coord { margin: 2px 0 0; font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.gps[data-state="loading"] > svg { color: var(--accent-2); animation: gps-pulse 1.2s ease-in-out infinite; }
+.gps[data-state="ok"] { border-color: var(--accent); }
+.gps[data-state="ok"] > svg { color: var(--accent); }
+.gps[data-state="err"] { border-color: var(--danger-line); background: var(--danger-bg); }
+.gps[data-state="err"] > svg, .gps[data-state="err"] .gps-text { color: var(--danger); }
+@keyframes gps-pulse { 50% { opacity: .35; } }
+
+.btn-sm { min-height: 40px; padding: 0 12px; font-size: .85rem; border-radius: 12px; flex: none; }
+.btn-block { width: 100%; min-height: 54px; font-size: 1rem; }
+.btn:disabled { opacity: .55; cursor: not-allowed; }
+
+.notice { margin-bottom: 16px; }
+.notice.ok { padding: 14px 16px; border-radius: 14px; color: var(--accent); background: var(--glow); border: 1px solid var(--accent); font-weight: 600; }
+
+@media (max-width: 360px) {
+	.status-grid, .info-grid { grid-template-columns: 1fr; }
+}
