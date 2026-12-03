@@ -1,7 +1,7 @@
 <?php
 $dbhost = "localhost";
-$dbusername = "u497036057_penagihan";
-$dbpassword = "Samsat45!";
-$dbname = "u497036057_penagihan";
+$dbusername = "root";
+$dbpassword = "";
+$dbname = "penagihan";
 
 $connection = mysqli_connect($dbhost, $dbusername, $dbpassword,  $dbname);

@@ -23,27 +23,6 @@ isLogin();
   <link rel="stylesheet" href="https://use.fontawesome.com/releases/v5.7.2/css/all.css" integrity="sha384-fnmOCqbTlWIlj8LyTjo7mOUStjsKC4pOpQbqyi7RrhN7udi9RwhKkMHpvLbHG9Sr" crossorigin="anonymous">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 
-  <!-- CSS Libraries -->
-  <!-- <link rel="stylesheet" href="../assets/modules/jqvmap/dist/jqvmap.min.css">
-  <link rel="stylesheet" href="../assets/modules/summernote/summernote-bs4.css">
-  <link rel="stylesheet" href="../assets/modules/owlcarousel2/dist/assets/owl.carousel.min.css">
-  <link rel="stylesheet" href="../assets/modules/owlcarousel2/dist/assets/owl.theme.default.min.css">
-  <link rel="stylesheet" href="../assets/modules/datatables/datatables.min.css">
-  <link rel="stylesheet" href="../assets/modules/datatables/DataTables-1.10.16/css/dataTables.bootstrap4.min.css">
-  <link rel="stylesheet" href="../assets/modules/datatables/Select-1.2.4/css/select.bootstrap4.min.css">
-  <link rel="stylesheet" href="../assets/modules/izitoast/css/iziToast.min.css"> -->
-
-  <!-- Template CSS -->
-  <!-- <link rel="stylesheet" href="../assets/css/style.css">
-  <link rel="stylesheet" href="../assets/css/components.min.css">
- -->
-
-  <!-- 
-
-TemplateMo 602 Graph Page
-
-https://templatemo.com/tm-602-graph-page
- -->
 
 </head>
 <body>
