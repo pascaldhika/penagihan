@@ -80,12 +80,14 @@
 	retry.addEventListener('click', startGps);
 	startGps();
 
-	/* ================= Foto ================= */
+		/* ================= Foto (banyak) ================= */
+	var MAX_FOTO = 5;
 	var input = document.getElementById('foto');
-	var prev = document.getElementById('fotoPrev');
 	var empty = document.getElementById('fotoEmpty');
 	var info = document.getElementById('fotoInfo');
-	var prevUrl = null;
+	var list = document.getElementById('fotoList');
+	var files = [];      // daftar foto yang sudah dikompres
+	var urls = [];       // object URL pratinjau (dibersihkan tiap render)
 
 	function fmt(n) {
 		return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
@@ -113,29 +115,85 @@
 		});
 	}
 
-	function showPreview(file) {
-		if (prevUrl) URL.revokeObjectURL(prevUrl);
-		prevUrl = URL.createObjectURL(file);
-		prev.src = prevUrl;
-		prev.hidden = false;
-		empty.classList.add('has-img');
-		info.textContent = 'Foto siap diunggah (' + fmt(file.size) + '). Ketuk gambar untuk mengganti.';
+	/* Tulis daftar file ke input agar ikut terkirim sebagai foto[] */
+	function syncInput() {
+		try {
+			var dt = new DataTransfer();
+			files.forEach(function (f) { dt.items.add(f); });
+			input.files = dt.files;
+		} catch (e) { /* browser lama: input tetap berisi pilihan terakhir */ }
 	}
 
+	function render() {
+		urls.forEach(function (u) { URL.revokeObjectURL(u); });
+		urls = [];
+		list.textContent = '';
+
+		files.forEach(function (f, i) {
+			var u = URL.createObjectURL(f);
+			urls.push(u);
+
+			var item = document.createElement('div');
+			item.className = 'thumb';
+
+			var img = document.createElement('img');
+			img.src = u;
+			img.alt = 'Foto ' + (i + 1);
+
+			var del = document.createElement('button');
+			del.type = 'button';
+			del.className = 'thumb-del';
+			del.setAttribute('aria-label', 'Hapus foto ' + (i + 1));
+			del.textContent = '\u00d7';
+			del.addEventListener('click', function () {
+				files.splice(i, 1);
+				syncInput();
+				render();
+			});
+
+			item.appendChild(img);
+			item.appendChild(del);
+			list.appendChild(item);
+		});
+
+		list.hidden = files.length === 0;
+		empty.lastChild.textContent = files.length
+			? ' Tambah foto (' + files.length + '/' + MAX_FOTO + ')'
+			: ' Ambil / pilih foto';
+
+		if (files.length) {
+			var total = files.reduce(function (a, f) { return a + f.size; }, 0);
+			info.textContent = files.length + ' foto siap diunggah (' + fmt(total) + ').';
+		} else {
+			info.textContent = 'JPG, PNG, atau WebP. Maksimal ' + MAX_FOTO + ' foto, otomatis dikecilkan sebelum diunggah.';
+		}
+	}
+
+	/* Jangan buka pemilih foto bila sudah penuh (jangan di-disable: file tidak akan terkirim) */
+	input.addEventListener('click', function (e) {
+		if (files.length >= MAX_FOTO) {
+			e.preventDefault();
+			info.textContent = 'Maksimal ' + MAX_FOTO + ' foto. Hapus salah satu untuk menambah.';
+		}
+	});
+
 	input.addEventListener('change', function () {
-		var f = input.files && input.files[0];
-		if (!f) { prev.hidden = true; empty.classList.remove('has-img'); return; }
-		compress(f).then(function (out) {
-			if (out !== f) {
-				try {
-					var dt = new DataTransfer();
-					dt.items.add(out);
-					input.files = dt.files;
-				} catch (e) { out = f; }
-			}
-			showPreview(out);
+		var picked = Array.prototype.slice.call(input.files || []);
+		if (!picked.length) return;
+
+		var room = MAX_FOTO - files.length;
+		var over = picked.length > room;
+		picked = picked.slice(0, Math.max(0, room));
+
+		Promise.all(picked.map(compress)).then(function (out) {
+			files = files.concat(out);
+			syncInput();
+			render();
+			if (over) info.textContent += ' (sebagian foto diabaikan, maksimal ' + MAX_FOTO + ').';
 		});
 	});
+
+	render();
 
 	/* ================= Submit ================= */
 	var btn = document.getElementById('submitBtn');
@@ -143,6 +201,11 @@
 		if (!form.checkValidity()) {
 			e.preventDefault();
 			form.reportValidity();
+			return;
+		}
+		if (!files.length) {
+			e.preventDefault();
+			info.textContent = 'Foto wajib diunggah.';
 			return;
 		}
 		if (!lat.value || !lng.value) {

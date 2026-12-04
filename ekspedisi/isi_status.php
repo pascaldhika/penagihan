@@ -32,6 +32,7 @@ const KOLOM = [
 const HALAMAN_DAFTAR = 'index.php';
 const DIR_FOTO       = __DIR__ . '/../uploads/dl';   // folder penyimpanan foto
 const MAKS_FOTO      = 5 * 1024 * 1024;              // 5 MB
+const MAKS_JUMLAH_FOTO = 5;
 
 const STATUS_OPSI = ['Dimiliki', 'Lapor Jual', 'Blokir Bank', 'Alamat Tidak Jelas', 'Pindah Alamat', 'Rumah Kosong'];
 
@@ -71,13 +72,27 @@ function redirect(string $url): never
     exit;
 }
 
+/** Ubah struktur $_FILES (tunggal maupun foto[]) menjadi daftar file yang rapi. */
+function normalisasiFiles(?array $f): array
+{
+    if (!$f) return [];
+    $out = [];
+    foreach ((array)$f['name'] as $i => $_) {
+        $pick = static fn(string $k) => is_array($f[$k]) ? $f[$k][$i] : $f[$k];
+        if ($pick('error') === UPLOAD_ERR_NO_FILE) continue;
+        $out[] = ['tmp_name' => $pick('tmp_name'), 'error' => $pick('error'), 'size' => $pick('size')];
+    }
+    return $out;
+}
+
 /* ---------- Data awal ---------- */
-$user = currentUser();
-$nama = (string)($user['nama'] ?? $user['name'] ?? $user['username'] ?? 'Kurir');
+$user     = currentUser();
+$nama     = (string)($user['nama'] ?? $user['name'] ?? $user['username'] ?? 'Kurir');
+$username = trim((string)($_SESSION['username'] ?? $user['username'] ?? ''));
 $uid  = userId();
 
 $id = (string)($_POST['id'] ?? $_GET['id'] ?? '');
-if ($uid === null || $id === '' || strlen($id) > 40) {
+if ($username === '' || $id === '' || strlen($id) > 40) {
     redirect(HALAMAN_DAFTAR);
 }
 
@@ -99,7 +114,7 @@ $error = '';
 try {
     // Hanya surat milik user yang login
     $st = $connection->prepare("SELECT * FROM $T WHERE $cI = ? AND $cU = ? LIMIT 1");
-    $st->bind_param('ss', $id, $uid);
+    $st->bind_param('ss', $id, $username);
     $st->execute();
     $row = $st->get_result()->fetch_assoc();
     $st->close();
@@ -121,7 +136,8 @@ $hp     = '';
 
 /* ---------- Proses simpan ---------- */
 if ($error === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $fotoPath = null;
+    $fotoList = [];
+    $fotoNama = [];
     try {
         if (!$_POST && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
             throw new RuntimeException('Ukuran foto terlalu besar. Coba ambil ulang fotonya.');
@@ -156,46 +172,54 @@ if ($error === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $lng = round((float)$lng, 7);
         $akurasi = max(0, min(100000, (int)($_POST['acc'] ?? 0)));
 
-        // Foto
-        $f = $_FILES['foto'] ?? null;
-        if (!$f || $f['error'] === UPLOAD_ERR_NO_FILE) {
+        // Foto (bisa lebih dari satu)
+        $files = normalisasiFiles($_FILES['foto'] ?? null);
+        if (!$files) {
             throw new RuntimeException('Foto wajib diunggah.');
         }
-        if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
-            throw new RuntimeException('Foto gagal diunggah. Coba lagi.');
-        }
-        if ($f['size'] > MAKS_FOTO) {
-            throw new RuntimeException('Ukuran foto maksimal 5 MB.');
-        }
-        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
-        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) || @getimagesize($f['tmp_name']) === false) {
-            throw new RuntimeException('File harus berupa foto JPG, PNG, atau WebP.');
+        if (count($files) > MAKS_JUMLAH_FOTO) {
+            throw new RuntimeException('Maksimal ' . MAKS_JUMLAH_FOTO . ' foto.');
         }
         if (!is_dir(DIR_FOTO) && !mkdir(DIR_FOTO, 0750, true)) {
             throw new RuntimeException('Folder penyimpanan foto tidak tersedia.');
         }
-        $nama   = date('Ymd_His') . '_' . preg_replace('/[^A-Za-z0-9]/', '', $id) . '_' . bin2hex(random_bytes(6)) . '.jpg';
-        $tujuan = DIR_FOTO . '/' . $nama;
 
-        // Encode ulang ke JPEG (membuang metadata / payload tersembunyi)
-        $img = function_exists('imagecreatefromstring') ? @imagecreatefromstring((string)file_get_contents($f['tmp_name'])) : false;
-        if ($img !== false) {
-            $ok = imagejpeg($img, $tujuan, 85);
-            imagedestroy($img);
-        } else {
-            $ok = move_uploaded_file($f['tmp_name'], $tujuan);
+        foreach ($files as $f) {
+            if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+                throw new RuntimeException('Foto gagal diunggah. Coba lagi.');
+            }
+            if ($f['size'] > MAKS_FOTO) {
+                throw new RuntimeException('Ukuran tiap foto maksimal 5 MB.');
+            }
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
+            if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) || @getimagesize($f['tmp_name']) === false) {
+                throw new RuntimeException('File harus berupa foto JPG, PNG, atau WebP.');
+            }
+
+            $namaFoto = date('Ymd_His') . '_' . preg_replace('/[^A-Za-z0-9]/', '', $id) . '_' . bin2hex(random_bytes(6)) . '.jpg';
+            $tujuan   = DIR_FOTO . '/' . $namaFoto;
+
+            $img = function_exists('imagecreatefromstring') ? @imagecreatefromstring((string)file_get_contents($f['tmp_name'])) : false;
+            if ($img !== false) {
+                $ok = imagejpeg($img, $tujuan, 85);
+                imagedestroy($img);
+            } else {
+                $ok = move_uploaded_file($f['tmp_name'], $tujuan);
+            }
+            if (!$ok) {
+                throw new RuntimeException('Foto gagal disimpan di server.');
+            }
+            $fotoList[]  = $tujuan;     // path lengkap (untuk pembersihan jika gagal)
+            $fotoNama[]  = $namaFoto;   // nama file (untuk database)
         }
-        if (!$ok) {
-            throw new RuntimeException('Foto gagal disimpan di server.');
-        }
-        $fotoPath = $tujuan;
+        $fotoJson = json_encode($fotoNama, JSON_UNESCAPED_SLASHES);
 
         // Update (atomik: hanya jika masih milik user & belum terisi)
         $sql = "UPDATE $T SET $cH = ?, " . ident(KOLOM['no_hp']) . " = ?, " . ident(KOLOM['foto']) . " = ?, "
              . ident(KOLOM['lat']) . " = ?, " . ident(KOLOM['lng']) . " = ?, " . ident(KOLOM['akurasi']) . " = ?, "
              . ident(KOLOM['tgl_dl']) . " = NOW() WHERE $cI = ? AND $cU = ? AND ($cH IS NULL OR TRIM($cH) = '')";
         $up = $connection->prepare($sql);
-        $up->bind_param('sssddiss', $status, $hp, $nama, $lat, $lng, $akurasi, $id, $uid);
+        $up->bind_param('sssddiss', $status, $hp, $fotoJson, $lat, $lng, $akurasi, $id, $username);
         $up->execute();
         $affected = $up->affected_rows;
         $up->close();
@@ -208,15 +232,11 @@ if ($error === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(HALAMAN_DAFTAR . '?saved=1');
     } catch (RuntimeException $ex) {
         $error = $ex->getMessage();
-        if ($fotoPath && is_file($fotoPath)) {
-            @unlink($fotoPath);
-        }
+        foreach ($fotoList as $p) { if (is_file($p)) @unlink($p); }
     } catch (Throwable $ex) {
         error_log('[isi_status] ' . $ex->getMessage());
         $error = 'Data belum bisa disimpan. Coba lagi.';
-        if ($fotoPath && is_file($fotoPath)) {
-            @unlink($fotoPath);
-        }
+        foreach ($fotoList as $p) { if (is_file($p)) @unlink($p); }
     }
 }
 
@@ -330,14 +350,14 @@ if ($row) {
             <div class="field">
                 <span class="label">Foto lokasi <span class="req">*</span></span>
                 <label class="photo" for="foto">
-                    <img id="fotoPrev" alt="Pratinjau foto" hidden>
                     <span class="photo-empty" id="fotoEmpty">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                         Ambil / pilih foto
                     </span>
                 </label>
-                <input class="file-input" type="file" id="foto" name="foto" accept="image/*" capture="environment" required>
-                <p class="hint" id="fotoInfo">JPG, PNG, atau WebP. Foto otomatis dikecilkan sebelum diunggah.</p>
+                <div class="thumbs" id="fotoList" hidden></div>
+                <input class="file-input" type="file" id="foto" name="foto[]" accept="image/*" capture="environment" multiple required>
+                <p class="hint" id="fotoInfo">JPG, PNG, atau WebP. Maksimal 5 foto, otomatis dikecilkan sebelum diunggah.</p>
             </div>
 
             <div class="field">

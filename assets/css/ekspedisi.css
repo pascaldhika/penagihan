@@ -182,13 +182,14 @@ a { color: inherit; }
 
 /* Foto */
 .photo {
-	display: block; position: relative; overflow: hidden; min-height: 150px; border-radius: 16px; cursor: pointer;
+	display: block; position: relative; overflow: hidden; border-radius: 16px; cursor: pointer;
 	border: 2px dashed var(--btn-line); background: var(--field);
 }
-.photo img { display: block; width: 100%; max-height: 320px; object-fit: cover; }
-.photo-empty { min-height: 150px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-weight: 700; color: var(--accent-2); }
-.photo-empty svg { width: 34px; height: 34px; }
-.photo-empty.has-img { display: none; }
+.photo-empty {
+	min-height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+	gap: 6px; font-weight: 700; font-size: .9rem; color: var(--accent-2);
+}
+.photo-empty svg { width: 28px; height: 28px; }
 .file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .file-input:focus-visible + .hint, .photo:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
 
@@ -217,4 +218,44 @@ a { color: inherit; }
 
 @media (max-width: 360px) {
 	.status-grid, .info-grid { grid-template-columns: 1fr; }
+}
+
+.thumbs {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, 76px);
+	gap: 8px;
+	margin-top: 10px;
+}
+.thumbs[hidden] { display: none; }
+.thumb {
+	position: relative;
+	width: 76px;
+	height: 76px;
+	border-radius: 10px;
+	overflow: hidden;
+	background: var(--field);
+	border: 1px solid var(--line);
+}
+.thumb img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+.thumb-del {
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: rgba(0, 0, 0, .65);
+	color: #fff;
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+	display: grid;
+	place-items: center;
 }

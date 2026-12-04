@@ -56,8 +56,9 @@ function tglIndo(?string $tgl): array
 }
 
 /* ---------- Data user & parameter ---------- */
-$user   = currentUser();
-$nama   = (string)($user['nama'] ?? $user['name'] ?? $user['username'] ?? 'Kurir');
+$user     = currentUser();
+$nama     = (string)($user['nama'] ?? $user['name'] ?? $user['username'] ?? 'Kurir');
+$username = trim((string)($_SESSION['username'] ?? $user['username'] ?? ''));
 $uid    = userId();
 
 $q      = trim((string)($_GET['q'] ?? ''));
@@ -67,8 +68,8 @@ $rows  = [];
 $error = '';
 
 try {
-    if ($uid === null) {
-        throw new RuntimeException('ID user tidak ditemukan di sesi login.');
+    if ($username === '') {
+        throw new RuntimeException('Username tidak ditemukan di sesi login.');
     }
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
@@ -84,7 +85,7 @@ try {
     // Kondisi dasar: milik user yang login DAN hasil_dl masih kosong (NULL atau string kosong)
     $where  = "$cU = ? AND ($cH IS NULL OR TRIM($cH) = '')";
     $types  = 's';
-    $params = [$uid];
+    $params = [$username];
     if ($q !== '') {
         $like   = '%' . addcslashes($q, '\\%_') . '%';
         $where .= " AND ($cP LIKE ? OR $cN LIKE ? OR $cA LIKE ?)";
