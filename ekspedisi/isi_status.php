@@ -21,7 +21,8 @@ const TABEL = 'distribusisurat';
 const KOLOM = [
     'id'       => 'id',
     'user_id'  => 'user_id',
-    'hasil_dl' => 'hasil_dl',      // diisi dengan status kepemilikan
+    'nopol'    => 'nopol',        // ditambahkan: kunci join ke vehicles
+    'hasil_dl' => 'hasil_dl',
     'no_hp'    => 'no_hp',
     'foto'     => 'foto',
     'lat'      => 'latitude',
@@ -29,6 +30,20 @@ const KOLOM = [
     'akurasi'  => 'akurasi_gps',
     'tgl_dl'   => 'tgl_dl',
 ];
+
+/* Sumber nama & alamat: database lain di server yang sama */
+const DB_VEHICLES    = 'pak-samson';
+const TABEL_VEHICLES = 'vehicles';
+const KOLOM_VEHICLES = [
+    'nopol'     => 'plate_number',
+    'nama'      => 'owner_name',
+    'alamat'    => 'address',
+    'rt'        => 'rt',
+    'rw'        => 'rw',
+    'desa'      => 'district',
+    'kecamatan' => 'regency',
+];
+
 const HALAMAN_DAFTAR = 'index.php';
 const DIR_FOTO       = __DIR__ . '/../uploads/dl';   // folder penyimpanan foto
 const MAKS_FOTO      = 5 * 1024 * 1024;              // 5 MB
@@ -46,6 +61,14 @@ function ident(string $v): string
 {
     if (!preg_match('/^[A-Za-z0-9_]+$/', $v)) {
         throw new RuntimeException('Konfigurasi tabel/kolom tidak valid.');
+    }
+    return '`' . $v . '`';
+}
+
+function identDb(string $v): string
+{
+    if (!preg_match('/^[A-Za-z0-9_-]+$/', $v)) {
+        throw new RuntimeException('Konfigurasi database tidak valid.');
     }
     return '`' . $v . '`';
 }
@@ -105,6 +128,7 @@ $T  = ident(TABEL);
 $cI = ident(KOLOM['id']);
 $cU = ident(KOLOM['user_id']);
 $cH = ident(KOLOM['hasil_dl']);
+$cP = ident(KOLOM['nopol']);
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
@@ -112,8 +136,31 @@ $row   = null;
 $error = '';
 
 try {
+    $V  = identDb(DB_VEHICLES) . '.' . ident(TABEL_VEHICLES);
+    $vP = ident(KOLOM_VEHICLES['nopol']);
+    $vN = ident(KOLOM_VEHICLES['nama']);
+    $vA = ident(KOLOM_VEHICLES['alamat']);
+    $vR = ident(KOLOM_VEHICLES['rt']);
+    $vW = ident(KOLOM_VEHICLES['rw']);
+    $vD = ident(KOLOM_VEHICLES['desa']);
+    $vK = ident(KOLOM_VEHICLES['kecamatan']);
+
+    // Alamat lengkap: "address, RT 02, RW 01" (bagian kosong dilewati)
+    $alamatExpr = "CONCAT_WS(', ',
+                        NULLIF(TRIM(v.$vA), ''),
+                        CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', LPAD(TRIM(v.$vR), 2, '0')) END,
+                        CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', LPAD(TRIM(v.$vW), 2, '0')) END
+                    )";
+
     // Hanya surat milik user yang login
-    $st = $connection->prepare("SELECT * FROM $T WHERE $cI = ? AND $cU = ? LIMIT 1");
+    $st = $connection->prepare(
+        "SELECT d.*, v.$vN AS _nama, $alamatExpr AS _alamat,
+                v.$vD AS _desa, v.$vK AS _kecamatan
+         FROM $T d
+         LEFT JOIN $V v ON v.$vP = REPLACE(d.$cP, ' ', '')
+         WHERE d.$cI = ? AND d.$cU = ?
+         LIMIT 1"
+    );
     $st->bind_param('ss', $id, $username);
     $st->execute();
     $row = $st->get_result()->fetch_assoc();
@@ -246,20 +293,36 @@ $nopol    = '';
 $namaWp   = '';
 $alamat   = '';
 $detail   = [];
+
+/* Kolom distribusisurat yang tidak ditampilkan di grid detail */
+const KOLOM_DISEMBUNYIKAN = ['durasi', 'pkb', 'hari'];
+
+$barisTiga = [];   // tambahkan di dekat $detail = [];
+
 if ($row) {
-    $nopol  = mb_strtoupper(trim((string)($row['nopol'] ?? '')));
-    $namaWp = trim((string)($row['nama'] ?? ''));
-    $alamat = trim((string)($row['alamat'] ?? ''));
+    $nopol  = mb_strtoupper(trim((string)($row[KOLOM['nopol']] ?? '')));
+    $namaWp = trim((string)($row['_nama'] ?? ''));
+    $alamat = trim((string)($row['_alamat'] ?? ''));
+
+    $skip = array_map('strtolower', array_merge(
+        $sembunyi,
+        KOLOM_DISEMBUNYIKAN,
+        ['nama', 'alamat', '_nama', '_alamat', 'tanggal', 'desa', 'kecamatan', '_desa', '_kecamatan']
+    ));
+
     foreach ($row as $k => $v) {
-        if (in_array($k, $sembunyi, true) || in_array($k, ['nopol', 'nama', 'alamat'], true)) {
+        if (in_array(strtolower((string)$k), $skip, true)) {
             continue;
         }
-        $val = trim((string)$v);
-        if ($k === 'tanggal') {
-            $val = tglIndo($val);
-        }
-        $detail[labelKolom((string)$k)] = $val;
+        $detail[labelKolom((string)$k)] = trim((string)$v);
     }
+
+    // Satu baris, tiga kolom, masing-masing dengan label
+    $barisTiga = [
+        'Tanggal'   => tglIndo(trim((string)($row['tanggal'] ?? ''))),
+        'Desa'      => trim((string)($row['_desa'] ?? '')),
+        'Kecamatan' => trim((string)($row['_kecamatan'] ?? '')),
+    ];
 }
 ?>
 <!DOCTYPE html>
@@ -310,6 +373,14 @@ if ($row) {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>
                 <span><?= h($alamat) ?: 'Alamat belum diisi' ?></span>
             </p>
+            <dl class="info-row3">
+                <?php foreach ($barisTiga as $label => $val): ?>
+                    <div>
+                        <dt><?= h($label) ?></dt>
+                        <dd><?= $val !== '' ? h($val) : '&mdash;' ?></dd>
+                    </div>
+                <?php endforeach; ?>
+            </dl>
             <?php if ($detail): ?>
             <dl class="info-grid">
                 <?php foreach ($detail as $label => $val): ?>
