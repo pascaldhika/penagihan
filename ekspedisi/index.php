@@ -14,14 +14,29 @@ header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame
  * ========================================================================= */
 const TABEL = 'distribusisurat';
 const KOLOM = [
-    'id'      => 'id',        // primary key surat (dipakai untuk tombol Isi Status)
-    'tanggal' => 'tanggal',   // tanggal surat / distribusi
-    'nopol'   => 'nopol',     // nomor polisi
-    'nama'    => 'nama',      // nama penerima / wajib pajak
-    'alamat'  => 'alamat',    // alamat tujuan
-    'user_id' => 'user_id',   // pemilik data (user ekspedisi)
-    'hasil_dl'=> 'hasil_dl',  // hasil DL; surat tampil selama kolom ini masih kosong
+    'id'      => 'id',
+    'tanggal' => 'tanggal',
+    'nopol'   => 'nopol',
+    'user_id' => 'user_id',
+    'hasil_dl'=> 'hasil_dl',
 ];
+
+/* Sumber nama & alamat: database lain di server yang sama */
+const DB_VEHICLES    = 'pak-samson';
+const TABEL_VEHICLES = 'vehicles';
+const KOLOM_VEHICLES = [
+    'nopol'     => 'plate_number',
+    'nama'      => 'owner_name',
+    'alamat'    => 'address',
+    'rt'        => 'rt',
+    'rw'        => 'rw',
+    'desa'      => 'district',
+    'kecamatan' => 'regency',
+];
+
+/* Ditambahkan di akhir alamat untuk link Maps */
+const MAPS_KOTA     = 'Ponorogo';
+const MAPS_PROVINSI = 'Jawa Timur';
 
 /* Halaman tujuan tombol "Isi Status" (sesuaikan dengan nama file Anda) */
 const HALAMAN_STATUS = 'isi_status.php';
@@ -37,6 +52,15 @@ function ident(string $v): string
 {
     if (!preg_match('/^[A-Za-z0-9_]+$/', $v)) {
         throw new RuntimeException('Konfigurasi tabel/kolom tidak valid.');
+    }
+    return '`' . $v . '`';
+}
+
+/** Nama database boleh mengandung tanda hubung (di-backtick supaya aman). */
+function identDb(string $v): string
+{
+    if (!preg_match('/^[A-Za-z0-9_-]+$/', $v)) {
+        throw new RuntimeException('Konfigurasi database tidak valid.');
     }
     return '`' . $v . '`';
 }
@@ -77,23 +101,56 @@ try {
     $cI = ident(KOLOM['id']);
     $cT = ident(KOLOM['tanggal']);
     $cP = ident(KOLOM['nopol']);
-    $cN = ident(KOLOM['nama']);
-    $cA = ident(KOLOM['alamat']);
     $cU = ident(KOLOM['user_id']);
     $cH = ident(KOLOM['hasil_dl']);
 
-    // Kondisi dasar: milik user yang login DAN hasil_dl masih kosong (NULL atau string kosong)
-    $where  = "$cU = ? AND ($cH IS NULL OR TRIM($cH) = '')";
+        $V  = identDb(DB_VEHICLES) . '.' . ident(TABEL_VEHICLES);
+    $vP = ident(KOLOM_VEHICLES['nopol']);
+    $vN = ident(KOLOM_VEHICLES['nama']);
+    $vA = ident(KOLOM_VEHICLES['alamat']);
+    $vR = ident(KOLOM_VEHICLES['rt']);
+    $vW = ident(KOLOM_VEHICLES['rw']);
+    $vD = ident(KOLOM_VEHICLES['desa']);
+    $vK = ident(KOLOM_VEHICLES['kecamatan']);
+
+    // Alamat lengkap: "address, RT 003, RW 005". Bagian yang kosong/NULL dilewati otomatis.
+    $alamatExpr = "CONCAT_WS(', ',
+                        NULLIF(TRIM(v.$vA), ''),
+                        CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', TRIM(v.$vR)) END,
+                        CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', TRIM(v.$vW)) END
+                    )";
+
+    // Alamat untuk Google Maps: jalan, RT, RW, desa, kecamatan (bagian kosong dilewati)
+    $mapsExpr = "CONCAT_WS(', ',
+                    NULLIF(TRIM(v.$vA), ''),
+                    CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', LPAD(TRIM(v.$vR), 2, '0')) END,
+                    CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', LPAD(TRIM(v.$vW), 2, '0')) END,
+                    NULLIF(TRIM(v.$vD), ''),
+                    NULLIF(TRIM(v.$vK), '')
+                )";
+
+    // Milik user yang login DAN hasil_dl masih kosong
+    $where  = "d.$cU = ? AND (d.$cH IS NULL OR TRIM(d.$cH) = '')";
     $types  = 's';
     $params = [$username];
     if ($q !== '') {
         $like   = '%' . addcslashes($q, '\\%_') . '%';
-        $where .= " AND ($cP LIKE ? OR $cN LIKE ? OR $cA LIKE ?)";
+        $where .= " AND (d.$cP LIKE ? OR v.$vN LIKE ? OR $alamatExpr LIKE ?)";
         $types .= 'sss';
         array_push($params, $like, $like, $like);
     }
 
-    $st = $connection->prepare("SELECT $cI AS id, $cT AS tanggal, $cP AS nopol, $cN AS nama, $cA AS alamat FROM $T WHERE $where ORDER BY $cT DESC");
+    $sql = "SELECT d.$cI AS id, d.$cT AS tanggal, d.$cP AS nopol,
+                   v.$vN AS nama,
+                   $alamatExpr AS alamat,
+                   $mapsExpr   AS alamat_maps
+            FROM $T d
+            LEFT JOIN $V v
+                   ON v.$vP = REPLACE(d.$cP, ' ', '')
+            WHERE $where
+            ORDER BY d.$cT DESC";
+
+    $st = $connection->prepare($sql);
     $st->bind_param($types, ...$params);
     $st->execute();
     $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -167,8 +224,12 @@ $count   = count($rows);
             <ul class="list">
                 <?php foreach ($rows as $i => $r):
                     [$tgl, $badge] = tglIndo($r['tanggal'] ?? null);
-                    $alamat    = trim((string)($r['alamat'] ?? ''));
-                    $maps      = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($alamat);
+                    $alamat     = trim((string)($r['alamat'] ?? ''));
+                    $mapsBase   = trim((string)($r['alamat_maps'] ?? ''));
+                    $mapsQuery  = $mapsBase !== ''
+                        ? $mapsBase . ', ' . MAPS_KOTA . ', ' . MAPS_PROVINSI
+                        : '';
+                    $maps       = 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode($mapsQuery);
                     $statusUrl = HALAMAN_STATUS . '?id=' . rawurlencode((string)($r['id'] ?? ''));
                 ?>
                 <li class="card" id="c<?= $i ?>">
