@@ -37,6 +37,7 @@
 
 	function finish() {
 		stop();
+		if (window.__lokasiManual) return;      // lokasi manual jangan ditimpa
 		if (best) {
 			commit(best);
 			setState('ok', 'Lokasi terkunci');
@@ -51,6 +52,7 @@
 			return;
 		}
 		stop();
+		window.__lokasiManual = false;          // "Ambil ulang" = kembali ke GPS
 		best = null;
 		lat.value = lng.value = acc.value = '';
 		coord.textContent = '';
@@ -59,6 +61,7 @@
 
 		timer = setTimeout(finish, MAX_WAIT);
 		watchId = navigator.geolocation.watchPosition(function (p) {
+			if (window.__lokasiManual) return;  // abaikan GPS jika sudah pilih manual
 			if (!best || p.coords.accuracy < best.coords.accuracy) {
 				best = p;
 				commit(p);

@@ -49,7 +49,7 @@ const DIR_FOTO       = __DIR__ . '/../uploads/dl';   // folder penyimpanan foto
 const MAKS_FOTO      = 5 * 1024 * 1024;              // 5 MB
 const MAKS_JUMLAH_FOTO = 5;
 
-const STATUS_OPSI = ['Dimiliki', 'Lapor Jual', 'Blokir Bank', 'Alamat Tidak Jelas', 'Pindah Alamat', 'Rumah Kosong'];
+const STATUS_OPSI = ['Dimiliki', 'Lapor Jual', 'Blokir Bank', 'Alamat Tidak Jelas', 'Pindah Alamat', 'Rumah Kosong', 'Ditarik Leasing'];
 
 /* ---------- Helper ---------- */
 function h(?string $v): string
@@ -324,7 +324,10 @@ if ($row) {
         'Kecamatan' => trim((string)($row['_kecamatan'] ?? '')),
     ];
 }
+
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
 ?>
+
 <!DOCTYPE html>
 <html lang="id" data-theme="light">
 <head>
@@ -335,6 +338,9 @@ if ($row) {
     <title>Isi Status &mdash; <?= h($nopol) ?></title>
     <script src="../assets/js/theme.js"></script>
     <link rel="stylesheet" href="../assets/css/ekspedisi.css">
+
+    <link rel="stylesheet" href="../assets/vendor/leaflet/leaflet.css">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
 </head>
 <body>
     <header class="topbar">
@@ -401,17 +407,18 @@ if ($row) {
             <input type="hidden" name="lng" id="lng">
             <input type="hidden" name="acc" id="acc">
 
-            <fieldset class="field">
-                <legend class="label">Status kepemilikan <span class="req">*</span></legend>
-                <div class="status-grid">
-                    <?php foreach (STATUS_OPSI as $n => $opt): ?>
-                        <label class="opt">
-                            <input type="radio" name="status" value="<?= h($opt) ?>" <?= $status === $opt ? 'checked' : '' ?> <?= $n === 0 ? 'required' : '' ?>>
-                            <span><?= h($opt) ?></span>
-                        </label>
-                    <?php endforeach; ?>
+            <div class="field">
+                <label class="label" for="status">Status kepemilikan <span class="req">*</span></label>
+                <div class="select-wrap">
+                    <select class="input select" id="status" name="status" required>
+                        <option value="" disabled <?= $status === '' ? 'selected' : '' ?>>Pilih status…</option>
+                        <?php foreach (STATUS_OPSI as $opt): ?>
+                            <option value="<?= h($opt) ?>" <?= $status === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </div>
-            </fieldset>
+            </div>
 
             <div class="field">
                 <label class="label" for="no_hp">No. HP <small>(opsional)</small></label>
@@ -441,6 +448,17 @@ if ($row) {
                     </div>
                     <button type="button" class="btn btn-ghost btn-sm" id="gpsRetry">Ambil ulang</button>
                 </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="mapToggle" aria-expanded="false" aria-controls="mapPicker">
+                    Pilih lokasi di peta
+                </button>
+                <div class="mappicker" id="mapPicker" hidden>
+                    <div class="map" id="map" role="application" aria-label="Peta pilih lokasi"></div>
+                    <p class="hint" id="mapHint">Ketuk peta atau geser pin untuk menentukan lokasi.</p>
+                    <button type="button" class="btn btn-sm btn-use" id="mapUse" disabled>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><polyline points="9 10 11 12 15 8"/></svg>
+                        Gunakan lokasi ini
+                    </button>
+                </div>
             </div>
 
             <button type="submit" class="btn btn-primary btn-block" id="submitBtn">
@@ -451,6 +469,8 @@ if ($row) {
         <?php endif; ?>
     </main>
 
+    <script src="../assets/vendor/leaflet/leaflet.js"></script>
+    <script src="../assets/js/maps_picker.js"></script>
     <script src="../assets/js/isi_status.js"></script>
 </body>
 </html>
