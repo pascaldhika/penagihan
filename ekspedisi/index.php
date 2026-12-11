@@ -14,11 +14,12 @@ header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame
  * ========================================================================= */
 const TABEL = 'distribusisurat';
 const KOLOM = [
-    'id'      => 'id',
-    'tanggal' => 'tanggal',
-    'nopol'   => 'nopol',
-    'user_id' => 'user_id',
-    'hasil_dl'=> 'hasil_dl',
+    'id'           => 'id',
+    'tanggal'      => 'tanggal',
+    'nopol'        => 'nopol',
+    'user_id'      => 'user_id',
+    'ekspedisi_id' => 'ekspedisi_id',
+    'hasil_dl'     => 'hasil_dl',
 ];
 
 /* Sumber nama & alamat: database lain di server yang sama */
@@ -101,10 +102,10 @@ try {
     $cI = ident(KOLOM['id']);
     $cT = ident(KOLOM['tanggal']);
     $cP = ident(KOLOM['nopol']);
-    $cU = ident(KOLOM['user_id']);
+    $cE = ident(KOLOM['ekspedisi_id']);
     $cH = ident(KOLOM['hasil_dl']);
 
-        $V  = identDb(DB_VEHICLES) . '.' . ident(TABEL_VEHICLES);
+    $V  = identDb(DB_VEHICLES) . '.' . ident(TABEL_VEHICLES);
     $vP = ident(KOLOM_VEHICLES['nopol']);
     $vN = ident(KOLOM_VEHICLES['nama']);
     $vA = ident(KOLOM_VEHICLES['alamat']);
@@ -130,7 +131,7 @@ try {
                 )";
 
     // Milik user yang login DAN hasil_dl masih kosong
-    $where  = "d.$cU = ? AND (d.$cH IS NULL OR TRIM(d.$cH) = '')";
+    $where  = "d.$cE = ? AND (d.$cH IS NULL OR TRIM(d.$cH) = '')";
     $types  = 's';
     $params = [$username];
     if ($q !== '') {

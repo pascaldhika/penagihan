@@ -21,7 +21,7 @@ const TABEL = 'distribusisurat';
 const KOLOM = [
     'id'       => 'id',
     'user_id'  => 'user_id',
-    'nopol'    => 'nopol',        // ditambahkan: kunci join ke vehicles
+    'nopol'    => 'nopol',
     'hasil_dl' => 'hasil_dl',
     'no_hp'    => 'no_hp',
     'foto'     => 'foto',
@@ -29,6 +29,7 @@ const KOLOM = [
     'lng'      => 'longitude',
     'akurasi'  => 'akurasi_gps',
     'tgl_dl'   => 'tgl_dl',
+    'ekspedisi_id' => 'ekspedisi_id'
 ];
 
 /* Sumber nama & alamat: database lain di server yang sama */
@@ -45,7 +46,7 @@ const KOLOM_VEHICLES = [
 ];
 
 const HALAMAN_DAFTAR = 'index.php';
-const DIR_FOTO       = __DIR__ . '/../uploads/dl';   // folder penyimpanan foto
+const DIR_FOTO = __DIR__ . '/uploads';   // ekspedisi/uploads/dl
 const MAKS_FOTO      = 5 * 1024 * 1024;              // 5 MB
 const MAKS_JUMLAH_FOTO = 5;
 
@@ -126,7 +127,7 @@ $csrf = (string)$_SESSION['csrf_dl'];
 
 $T  = ident(TABEL);
 $cI = ident(KOLOM['id']);
-$cU = ident(KOLOM['user_id']);
+$cE = ident(KOLOM['ekspedisi_id']);
 $cH = ident(KOLOM['hasil_dl']);
 $cP = ident(KOLOM['nopol']);
 
@@ -158,7 +159,7 @@ try {
                 v.$vD AS _desa, v.$vK AS _kecamatan
          FROM $T d
          LEFT JOIN $V v ON v.$vP = REPLACE(d.$cP, ' ', '')
-         WHERE d.$cI = ? AND d.$cU = ?
+         WHERE d.$cI = ? AND d.$cE = ?
          LIMIT 1"
     );
     $st->bind_param('ss', $id, $username);
@@ -264,7 +265,7 @@ if ($error === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         // Update (atomik: hanya jika masih milik user & belum terisi)
         $sql = "UPDATE $T SET $cH = ?, " . ident(KOLOM['no_hp']) . " = ?, " . ident(KOLOM['foto']) . " = ?, "
              . ident(KOLOM['lat']) . " = ?, " . ident(KOLOM['lng']) . " = ?, " . ident(KOLOM['akurasi']) . " = ?, "
-             . ident(KOLOM['tgl_dl']) . " = NOW() WHERE $cI = ? AND $cU = ? AND ($cH IS NULL OR TRIM($cH) = '')";
+             . ident(KOLOM['tgl_dl']) . " = NOW() WHERE $cI = ? AND $cE = ? AND ($cH IS NULL OR TRIM($cH) = '')";
         $up = $connection->prepare($sql);
         $up->bind_param('sssddiss', $status, $hp, $fotoJson, $lat, $lng, $akurasi, $id, $username);
         $up->execute();
