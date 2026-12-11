@@ -1,7 +1,7 @@
 <?php
 require_once '../helper/auth.php';
 isLogin();
-requireRole(['admin', 'user']); // role ekspedisi otomatis dialihkan ke halaman ekspedisi
+requireRole(['superadmin', 'admin']);
 ?>
 <!DOCTYPE html>
 <html lang="id">

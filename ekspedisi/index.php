@@ -4,7 +4,7 @@ declare(strict_types=1);
 require_once '../helper/auth.php';
 require_once '../helper/connection.php';
 isLogin();
-requireRole(['ekspedisi']); // admin/user dialihkan ke dashboard
+requireRole(['ekspedisi']);
 
 date_default_timezone_set('Asia/Jakarta');
 header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");

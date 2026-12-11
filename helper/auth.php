@@ -16,9 +16,10 @@ const IDLE_TIMEOUT     = SESSION_LIFETIME; // logout otomatis setelah 24 jam tid
 
 /** Halaman tujuan tiap role, relatif terhadap root aplikasi. Sesuaikan nama folder bila berbeda. */
 const ROLE_HOME = [
-    'admin'     => '/dashboard/index.php',
-    'user'      => '/dashboard/index.php',
-    'ekspedisi' => '/ekspedisi/index.php',
+    'superadmin' => '/dashboard/index.php',
+    'admin'      => '/dashboard/index.php',
+    'user'       => '/ntpcetakulang/index.php',
+    'ekspedisi'  => '/ekspedisi/index.php',
 ];
 
 function startSecureSession(): void
@@ -137,6 +138,9 @@ function isLogin(): void
 function requireRole(array $allowed): void
 {
     $role = roleOf(currentUser());
+    if ($role === 'superadmin' || in_array($role, $allowed, true)) {
+        return;
+    }
     if (in_array($role, $allowed, true)) {
         return;
     }
