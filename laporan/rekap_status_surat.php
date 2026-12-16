@@ -193,6 +193,7 @@ table{width:100%;border-collapse:collapse;white-space:nowrap}
 th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line)}
 th{color:var(--muted);font-weight:500}
 progress{width:110px;height:8px;accent-color:var(--accent)}
+.peta{display:inline-grid;place-items:center;width:36px;height:36px;border:1px solid var(--line);border-radius:10px}.peta:hover{background:rgba(0,255,204,.12)}
 .ok{color:var(--accent)}.wait{color:var(--warn)}
 a{color:var(--accent)}a.btn{color:#fff}
 .pager{display:flex;flex-wrap:wrap;gap:12px;justify-content:flex-end;align-items:center;margin-top:12px}
@@ -262,7 +263,7 @@ a{color:var(--accent)}a.btn{color:#fff}
         <td><?= e(is_numeric($r['pkb']) ? angka($r['pkb']) : $r['pkb']) ?></td><td><?= e(tgl($r['tgl_surat'])) ?></td><td><?= e($r['ekspedisi'] ?? '-') ?></td>
         <td><?= e(tgl($r['tgl_status'])) ?></td>
         <td class="<?= $r['telat'] ? 'bad' : ($r['status'] ? 'ok' : 'wait') ?>"><?= e($r['status'] ?: ($r['telat'] ? 'Terlambat distatuskan' : 'Belum distatuskan')) ?></td>
-        <td><?php if ((float)$r['latitude'] && (float)$r['longitude']): ?><a href="<?= e('https://www.google.com/maps?q=' . (float)$r['latitude'] . ',' . (float)$r['longitude']) ?>" target="_blank" rel="noopener noreferrer">Peta</a><?php else: ?>-<?php endif; ?></td>
+        <td><?php if ((float)$r['latitude'] && (float)$r['longitude']): ?><a href="<?= e('https://www.google.com/maps?q=' . (float)$r['latitude'] . ',' . (float)$r['longitude']) ?>" target="_blank" rel="noopener noreferrer" class="peta" title="Buka di Google Maps" aria-label="Buka lokasi <?= e($r['nopol']) ?> di Google Maps"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></a><?php else: ?>-<?php endif; ?></td>
       </tr>
       <?php endforeach; ?>
       <?php if (!$rows && !$error): ?><tr><td colspan="9">Tidak ada surat pada filter ini. Perlebar rentang tanggal atau tekan Reset.</td></tr><?php endif; ?>
