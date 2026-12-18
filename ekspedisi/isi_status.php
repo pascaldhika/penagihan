@@ -21,19 +21,36 @@ const TABEL = 'distribusisurat';
 const KOLOM = [
     'id'       => 'id',
     'user_id'  => 'user_id',
-    'hasil_dl' => 'hasil_dl',      // diisi dengan status kepemilikan
+    'nopol'    => 'nopol',
+    'hasil_dl' => 'hasil_dl',
     'no_hp'    => 'no_hp',
     'foto'     => 'foto',
     'lat'      => 'latitude',
     'lng'      => 'longitude',
     'akurasi'  => 'akurasi_gps',
     'tgl_dl'   => 'tgl_dl',
+    'ekspedisi_id' => 'ekspedisi_id'
 ];
-const HALAMAN_DAFTAR = 'index.php';
-const DIR_FOTO       = __DIR__ . '/../uploads/dl';   // folder penyimpanan foto
-const MAKS_FOTO      = 5 * 1024 * 1024;              // 5 MB
 
-const STATUS_OPSI = ['Dimiliki', 'Lapor Jual', 'Blokir Bank', 'Alamat Tidak Jelas', 'Pindah Alamat', 'Rumah Kosong'];
+/* Sumber nama & alamat: database lain di server yang sama */
+const DB_VEHICLES    = 'pak-samson';
+const TABEL_VEHICLES = 'vehicles';
+const KOLOM_VEHICLES = [
+    'nopol'     => 'plate_number',
+    'nama'      => 'owner_name',
+    'alamat'    => 'address',
+    'rt'        => 'rt',
+    'rw'        => 'rw',
+    'desa'      => 'district',
+    'kecamatan' => 'regency',
+];
+
+const HALAMAN_DAFTAR = 'index.php';
+const DIR_FOTO = __DIR__ . '/uploads';   // ekspedisi/uploads/dl
+const MAKS_FOTO      = 5 * 1024 * 1024;              // 5 MB
+const MAKS_JUMLAH_FOTO = 5;
+
+const STATUS_OPSI = ['Dimiliki', 'Lapor Jual', 'Blokir Bank', 'Alamat Tidak Jelas', 'Pindah Alamat', 'Rumah Kosong', 'Ditarik Leasing'];
 
 /* ---------- Helper ---------- */
 function h(?string $v): string
@@ -45,6 +62,14 @@ function ident(string $v): string
 {
     if (!preg_match('/^[A-Za-z0-9_]+$/', $v)) {
         throw new RuntimeException('Konfigurasi tabel/kolom tidak valid.');
+    }
+    return '`' . $v . '`';
+}
+
+function identDb(string $v): string
+{
+    if (!preg_match('/^[A-Za-z0-9_-]+$/', $v)) {
+        throw new RuntimeException('Konfigurasi database tidak valid.');
     }
     return '`' . $v . '`';
 }
@@ -71,13 +96,27 @@ function redirect(string $url): never
     exit;
 }
 
+/** Ubah struktur $_FILES (tunggal maupun foto[]) menjadi daftar file yang rapi. */
+function normalisasiFiles(?array $f): array
+{
+    if (!$f) return [];
+    $out = [];
+    foreach ((array)$f['name'] as $i => $_) {
+        $pick = static fn(string $k) => is_array($f[$k]) ? $f[$k][$i] : $f[$k];
+        if ($pick('error') === UPLOAD_ERR_NO_FILE) continue;
+        $out[] = ['tmp_name' => $pick('tmp_name'), 'error' => $pick('error'), 'size' => $pick('size')];
+    }
+    return $out;
+}
+
 /* ---------- Data awal ---------- */
-$user = currentUser();
-$nama = (string)($user['nama'] ?? $user['name'] ?? $user['username'] ?? 'Kurir');
+$user     = currentUser();
+$nama     = (string)($user['nama'] ?? $user['name'] ?? $user['username'] ?? 'Kurir');
+$username = trim((string)($_SESSION['username'] ?? $user['username'] ?? ''));
 $uid  = userId();
 
 $id = (string)($_POST['id'] ?? $_GET['id'] ?? '');
-if ($uid === null || $id === '' || strlen($id) > 40) {
+if ($username === '' || $id === '' || strlen($id) > 40) {
     redirect(HALAMAN_DAFTAR);
 }
 
@@ -88,8 +127,9 @@ $csrf = (string)$_SESSION['csrf_dl'];
 
 $T  = ident(TABEL);
 $cI = ident(KOLOM['id']);
-$cU = ident(KOLOM['user_id']);
+$cE = ident(KOLOM['ekspedisi_id']);
 $cH = ident(KOLOM['hasil_dl']);
+$cP = ident(KOLOM['nopol']);
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 
@@ -97,9 +137,32 @@ $row   = null;
 $error = '';
 
 try {
+    $V  = identDb(DB_VEHICLES) . '.' . ident(TABEL_VEHICLES);
+    $vP = ident(KOLOM_VEHICLES['nopol']);
+    $vN = ident(KOLOM_VEHICLES['nama']);
+    $vA = ident(KOLOM_VEHICLES['alamat']);
+    $vR = ident(KOLOM_VEHICLES['rt']);
+    $vW = ident(KOLOM_VEHICLES['rw']);
+    $vD = ident(KOLOM_VEHICLES['desa']);
+    $vK = ident(KOLOM_VEHICLES['kecamatan']);
+
+    // Alamat lengkap: "address, RT 02, RW 01" (bagian kosong dilewati)
+    $alamatExpr = "CONCAT_WS(', ',
+                        NULLIF(TRIM(v.$vA), ''),
+                        CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', LPAD(TRIM(v.$vR), 2, '0')) END,
+                        CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', LPAD(TRIM(v.$vW), 2, '0')) END
+                    )";
+
     // Hanya surat milik user yang login
-    $st = $connection->prepare("SELECT * FROM $T WHERE $cI = ? AND $cU = ? LIMIT 1");
-    $st->bind_param('ss', $id, $uid);
+    $st = $connection->prepare(
+        "SELECT d.*, v.$vN AS _nama, $alamatExpr AS _alamat,
+                v.$vD AS _desa, v.$vK AS _kecamatan
+         FROM $T d
+         LEFT JOIN $V v ON v.$vP = REPLACE(d.$cP, ' ', '')
+         WHERE d.$cI = ? AND d.$cE = ?
+         LIMIT 1"
+    );
+    $st->bind_param('ss', $id, $username);
     $st->execute();
     $row = $st->get_result()->fetch_assoc();
     $st->close();
@@ -121,7 +184,8 @@ $hp     = '';
 
 /* ---------- Proses simpan ---------- */
 if ($error === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $fotoPath = null;
+    $fotoList = [];
+    $fotoNama = [];
     try {
         if (!$_POST && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
             throw new RuntimeException('Ukuran foto terlalu besar. Coba ambil ulang fotonya.');
@@ -156,46 +220,54 @@ if ($error === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $lng = round((float)$lng, 7);
         $akurasi = max(0, min(100000, (int)($_POST['acc'] ?? 0)));
 
-        // Foto
-        $f = $_FILES['foto'] ?? null;
-        if (!$f || $f['error'] === UPLOAD_ERR_NO_FILE) {
+        // Foto (bisa lebih dari satu)
+        $files = normalisasiFiles($_FILES['foto'] ?? null);
+        if (!$files) {
             throw new RuntimeException('Foto wajib diunggah.');
         }
-        if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
-            throw new RuntimeException('Foto gagal diunggah. Coba lagi.');
-        }
-        if ($f['size'] > MAKS_FOTO) {
-            throw new RuntimeException('Ukuran foto maksimal 5 MB.');
-        }
-        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
-        if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) || @getimagesize($f['tmp_name']) === false) {
-            throw new RuntimeException('File harus berupa foto JPG, PNG, atau WebP.');
+        if (count($files) > MAKS_JUMLAH_FOTO) {
+            throw new RuntimeException('Maksimal ' . MAKS_JUMLAH_FOTO . ' foto.');
         }
         if (!is_dir(DIR_FOTO) && !mkdir(DIR_FOTO, 0750, true)) {
             throw new RuntimeException('Folder penyimpanan foto tidak tersedia.');
         }
-        $nama   = date('Ymd_His') . '_' . preg_replace('/[^A-Za-z0-9]/', '', $id) . '_' . bin2hex(random_bytes(6)) . '.jpg';
-        $tujuan = DIR_FOTO . '/' . $nama;
 
-        // Encode ulang ke JPEG (membuang metadata / payload tersembunyi)
-        $img = function_exists('imagecreatefromstring') ? @imagecreatefromstring((string)file_get_contents($f['tmp_name'])) : false;
-        if ($img !== false) {
-            $ok = imagejpeg($img, $tujuan, 85);
-            imagedestroy($img);
-        } else {
-            $ok = move_uploaded_file($f['tmp_name'], $tujuan);
+        foreach ($files as $f) {
+            if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+                throw new RuntimeException('Foto gagal diunggah. Coba lagi.');
+            }
+            if ($f['size'] > MAKS_FOTO) {
+                throw new RuntimeException('Ukuran tiap foto maksimal 5 MB.');
+            }
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->file($f['tmp_name']);
+            if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true) || @getimagesize($f['tmp_name']) === false) {
+                throw new RuntimeException('File harus berupa foto JPG, PNG, atau WebP.');
+            }
+
+            $namaFoto = date('Ymd_His') . '_' . preg_replace('/[^A-Za-z0-9]/', '', $id) . '_' . bin2hex(random_bytes(6)) . '.jpg';
+            $tujuan   = DIR_FOTO . '/' . $namaFoto;
+
+            $img = function_exists('imagecreatefromstring') ? @imagecreatefromstring((string)file_get_contents($f['tmp_name'])) : false;
+            if ($img !== false) {
+                $ok = imagejpeg($img, $tujuan, 85);
+                imagedestroy($img);
+            } else {
+                $ok = move_uploaded_file($f['tmp_name'], $tujuan);
+            }
+            if (!$ok) {
+                throw new RuntimeException('Foto gagal disimpan di server.');
+            }
+            $fotoList[]  = $tujuan;     // path lengkap (untuk pembersihan jika gagal)
+            $fotoNama[]  = $namaFoto;   // nama file (untuk database)
         }
-        if (!$ok) {
-            throw new RuntimeException('Foto gagal disimpan di server.');
-        }
-        $fotoPath = $tujuan;
+        $fotoJson = json_encode($fotoNama, JSON_UNESCAPED_SLASHES);
 
         // Update (atomik: hanya jika masih milik user & belum terisi)
         $sql = "UPDATE $T SET $cH = ?, " . ident(KOLOM['no_hp']) . " = ?, " . ident(KOLOM['foto']) . " = ?, "
              . ident(KOLOM['lat']) . " = ?, " . ident(KOLOM['lng']) . " = ?, " . ident(KOLOM['akurasi']) . " = ?, "
-             . ident(KOLOM['tgl_dl']) . " = NOW() WHERE $cI = ? AND $cU = ? AND ($cH IS NULL OR TRIM($cH) = '')";
+             . ident(KOLOM['tgl_dl']) . " = NOW() WHERE $cI = ? AND $cE = ? AND ($cH IS NULL OR TRIM($cH) = '')";
         $up = $connection->prepare($sql);
-        $up->bind_param('sssddiss', $status, $hp, $nama, $lat, $lng, $akurasi, $id, $uid);
+        $up->bind_param('sssddiss', $status, $hp, $fotoJson, $lat, $lng, $akurasi, $id, $username);
         $up->execute();
         $affected = $up->affected_rows;
         $up->close();
@@ -208,15 +280,11 @@ if ($error === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(HALAMAN_DAFTAR . '?saved=1');
     } catch (RuntimeException $ex) {
         $error = $ex->getMessage();
-        if ($fotoPath && is_file($fotoPath)) {
-            @unlink($fotoPath);
-        }
+        foreach ($fotoList as $p) { if (is_file($p)) @unlink($p); }
     } catch (Throwable $ex) {
         error_log('[isi_status] ' . $ex->getMessage());
         $error = 'Data belum bisa disimpan. Coba lagi.';
-        if ($fotoPath && is_file($fotoPath)) {
-            @unlink($fotoPath);
-        }
+        foreach ($fotoList as $p) { if (is_file($p)) @unlink($p); }
     }
 }
 
@@ -226,22 +294,41 @@ $nopol    = '';
 $namaWp   = '';
 $alamat   = '';
 $detail   = [];
+
+/* Kolom distribusisurat yang tidak ditampilkan di grid detail */
+const KOLOM_DISEMBUNYIKAN = ['durasi', 'pkb', 'hari'];
+
+$barisTiga = [];   // tambahkan di dekat $detail = [];
+
 if ($row) {
-    $nopol  = mb_strtoupper(trim((string)($row['nopol'] ?? '')));
-    $namaWp = trim((string)($row['nama'] ?? ''));
-    $alamat = trim((string)($row['alamat'] ?? ''));
+    $nopol  = mb_strtoupper(trim((string)($row[KOLOM['nopol']] ?? '')));
+    $namaWp = trim((string)($row['_nama'] ?? ''));
+    $alamat = trim((string)($row['_alamat'] ?? ''));
+
+    $skip = array_map('strtolower', array_merge(
+        $sembunyi,
+        KOLOM_DISEMBUNYIKAN,
+        ['nama', 'alamat', '_nama', '_alamat', 'tanggal', 'desa', 'kecamatan', '_desa', '_kecamatan']
+    ));
+
     foreach ($row as $k => $v) {
-        if (in_array($k, $sembunyi, true) || in_array($k, ['nopol', 'nama', 'alamat'], true)) {
+        if (in_array(strtolower((string)$k), $skip, true)) {
             continue;
         }
-        $val = trim((string)$v);
-        if ($k === 'tanggal') {
-            $val = tglIndo($val);
-        }
-        $detail[labelKolom((string)$k)] = $val;
+        $detail[labelKolom((string)$k)] = trim((string)$v);
     }
+
+    // Satu baris, tiga kolom, masing-masing dengan label
+    $barisTiga = [
+        'Tanggal'   => tglIndo(trim((string)($row['tanggal'] ?? ''))),
+        'Desa'      => trim((string)($row['_desa'] ?? '')),
+        'Kecamatan' => trim((string)($row['_kecamatan'] ?? '')),
+    ];
 }
+
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
 ?>
+
 <!DOCTYPE html>
 <html lang="id" data-theme="light">
 <head>
@@ -252,6 +339,9 @@ if ($row) {
     <title>Isi Status &mdash; <?= h($nopol) ?></title>
     <script src="../assets/js/theme.js"></script>
     <link rel="stylesheet" href="../assets/css/ekspedisi.css">
+
+    <link rel="stylesheet" href="../assets/vendor/leaflet/leaflet.css">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
 </head>
 <body>
     <header class="topbar">
@@ -290,6 +380,14 @@ if ($row) {
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>
                 <span><?= h($alamat) ?: 'Alamat belum diisi' ?></span>
             </p>
+            <dl class="info-row3">
+                <?php foreach ($barisTiga as $label => $val): ?>
+                    <div>
+                        <dt><?= h($label) ?></dt>
+                        <dd><?= $val !== '' ? h($val) : '&mdash;' ?></dd>
+                    </div>
+                <?php endforeach; ?>
+            </dl>
             <?php if ($detail): ?>
             <dl class="info-grid">
                 <?php foreach ($detail as $label => $val): ?>
@@ -310,17 +408,18 @@ if ($row) {
             <input type="hidden" name="lng" id="lng">
             <input type="hidden" name="acc" id="acc">
 
-            <fieldset class="field">
-                <legend class="label">Status kepemilikan <span class="req">*</span></legend>
-                <div class="status-grid">
-                    <?php foreach (STATUS_OPSI as $n => $opt): ?>
-                        <label class="opt">
-                            <input type="radio" name="status" value="<?= h($opt) ?>" <?= $status === $opt ? 'checked' : '' ?> <?= $n === 0 ? 'required' : '' ?>>
-                            <span><?= h($opt) ?></span>
-                        </label>
-                    <?php endforeach; ?>
+            <div class="field">
+                <label class="label" for="status">Status kepemilikan <span class="req">*</span></label>
+                <div class="select-wrap">
+                    <select class="input select" id="status" name="status" required>
+                        <option value="" disabled <?= $status === '' ? 'selected' : '' ?>>Pilih status…</option>
+                        <?php foreach (STATUS_OPSI as $opt): ?>
+                            <option value="<?= h($opt) ?>" <?= $status === $opt ? 'selected' : '' ?>><?= h($opt) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                 </div>
-            </fieldset>
+            </div>
 
             <div class="field">
                 <label class="label" for="no_hp">No. HP <small>(opsional)</small></label>
@@ -330,14 +429,14 @@ if ($row) {
             <div class="field">
                 <span class="label">Foto lokasi <span class="req">*</span></span>
                 <label class="photo" for="foto">
-                    <img id="fotoPrev" alt="Pratinjau foto" hidden>
                     <span class="photo-empty" id="fotoEmpty">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                         Ambil / pilih foto
                     </span>
                 </label>
-                <input class="file-input" type="file" id="foto" name="foto" accept="image/*" capture="environment" required>
-                <p class="hint" id="fotoInfo">JPG, PNG, atau WebP. Foto otomatis dikecilkan sebelum diunggah.</p>
+                <div class="thumbs" id="fotoList" hidden></div>
+                <input class="file-input" type="file" id="foto" name="foto[]" accept="image/*" capture="environment" multiple required>
+                <p class="hint" id="fotoInfo">JPG, PNG, atau WebP. Maksimal 5 foto, otomatis dikecilkan sebelum diunggah.</p>
             </div>
 
             <div class="field">
@@ -350,6 +449,17 @@ if ($row) {
                     </div>
                     <button type="button" class="btn btn-ghost btn-sm" id="gpsRetry">Ambil ulang</button>
                 </div>
+                <button type="button" class="btn btn-ghost btn-sm" id="mapToggle" aria-expanded="false" aria-controls="mapPicker">
+                    Pilih lokasi di peta
+                </button>
+                <div class="mappicker" id="mapPicker" hidden>
+                    <div class="map" id="map" role="application" aria-label="Peta pilih lokasi"></div>
+                    <p class="hint" id="mapHint">Ketuk peta atau geser pin untuk menentukan lokasi.</p>
+                    <button type="button" class="btn btn-sm btn-use" id="mapUse" disabled>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><polyline points="9 10 11 12 15 8"/></svg>
+                        Gunakan lokasi ini
+                    </button>
+                </div>
             </div>
 
             <button type="submit" class="btn btn-primary btn-block" id="submitBtn">
@@ -360,6 +470,8 @@ if ($row) {
         <?php endif; ?>
     </main>
 
+    <script src="../assets/vendor/leaflet/leaflet.js"></script>
+    <script src="../assets/js/maps_picker.js"></script>
     <script src="../assets/js/isi_status.js"></script>
 </body>
 </html>

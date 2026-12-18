@@ -11,13 +11,14 @@ declare(strict_types=1);
  * Jika auth.php lama punya fungsi lain, pindahkan ke file ini.
  */
 
-const IDLE_TIMEOUT = 30 * 60; // logout otomatis setelah 30 menit tidak aktif
+const SESSION_LIFETIME = 24 * 60 * 60; // sesi bertahan 24 jam
+const IDLE_TIMEOUT     = SESSION_LIFETIME; // logout otomatis setelah 24 jam tidak aktif
 
 /** Halaman tujuan tiap role, relatif terhadap root aplikasi. Sesuaikan nama folder bila berbeda. */
 const ROLE_HOME = [
     'superadmin' => '/dashboard/index.php',
     'admin'      => '/dashboard/index.php',
-    'user'       => '/dashboard/index.php',
+    'user'       => '/ntpcetakulang/index.php',
     'ekspedisi'  => '/ekspedisi/index.php',
 ];
 
@@ -27,8 +28,16 @@ function startSecureSession(): void
         return;
     }
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (int)($_SERVER['SERVER_PORT'] ?? 0) === 443;
+
+    // Server jangan menghapus data sesi sebelum 24 jam
+    ini_set('session.gc_maxlifetime', (string)SESSION_LIFETIME);
+
     session_set_cookie_params([
-        'lifetime' => 0, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax',
+        'lifetime' => SESSION_LIFETIME, // cookie bertahan 24 jam (tetap hidup walau browser ditutup)
+        'path'     => '/',
+        'secure'   => $https,
+        'httponly' => true,
+        'samesite' => 'Lax',
     ]);
     session_start();
 }
@@ -112,12 +121,26 @@ function isLogin(): void
     }
 
     $_SESSION['last_activity'] = time();
+
+    // Perpanjang cookie sesi setiap request
+    $p = session_get_cookie_params();
+    setcookie(session_name(), session_id(), [
+        'expires'  => time() + SESSION_LIFETIME,
+        'path'     => $p['path'],
+        'domain'   => $p['domain'],
+        'secure'   => $p['secure'],
+        'httponly' => $p['httponly'],
+        'samesite' => $p['samesite'] ?: 'Lax',
+    ]);
 }
 
 /** Batasi halaman untuk role tertentu; role lain dialihkan ke halaman miliknya. */
 function requireRole(array $allowed): void
 {
     $role = roleOf(currentUser());
+    if ($role === 'superadmin' || in_array($role, $allowed, true)) {
+        return;
+    }
     if (in_array($role, $allowed, true)) {
         return;
     }
