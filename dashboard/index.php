@@ -147,7 +147,7 @@ requireRole(['superadmin','admin', 'user']); // role ekspedisi otomatis dialihka
                         <div class="dropdown-divider"></div>
 
                         <a href="../logout.php" class="dropdown-item has-icon text-danger">
-                            <i class="fas fa-sign-out-alt"></i> Logout
+                            <i class="fas fa-sign-out-alt"></i> Log out
                         </a>
                     </div>
                 </li>
