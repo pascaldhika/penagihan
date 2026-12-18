@@ -7,7 +7,7 @@ isLogin();
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Dashboard</title>
     <link rel="stylesheet" href="../assets/css/templatemo-graph-page.css">
 
@@ -33,6 +33,62 @@ isLogin();
   <!-- Template CSS -->
   <link rel="stylesheet" href="../assets/css/style.css">
   <link rel="stylesheet" href="../assets/css/components.min.css">
+
+  <!-- Navbar untuk layar HP: logo dan nama user sejajar satu baris -->
+  <style>
+  @media (max-width: 768px) {
+      #navbar {
+          padding: 12px 16px;
+      }
+      #navbar .nav-container {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: nowrap;
+          gap: 8px;
+      }
+      #navbar .logo {
+          flex-shrink: 0;
+          gap: 10px;
+      }
+      #navbar .logo-icon {
+          width: 36px;
+          height: 36px;
+      }
+      #navbar .logo-text {
+          font-size: 17px;
+      }
+      #navbar .navbar-right {
+          flex-direction: row;
+          align-items: center;
+          margin: 0;
+          min-width: 0;
+      }
+      #navbar .navbar-right > li {
+          min-width: 0;
+      }
+      /* Nama dan tanda panah dropdown dalam satu baris */
+      #navbar .nav-link-user {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          padding: 0;
+          min-width: 0;
+      }
+      #navbar .nav-link-user > div {
+          min-width: 0;
+          max-width: 130px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-size: 13px;
+      }
+      #navbar .nav-link-user::after {
+          flex-shrink: 0;
+          margin-left: 0;
+      }
+  }
+  </style>
 
 <!-- 
 

@@ -1,91 +1,484 @@
 <?php
+
 require_once '../layout/_top.php';
 require_once '../helper/connection.php';
+require_once 'media_helper.php';
 
-$result = mysqli_query($connection, "SELECT * FROM sosialisasi");
+// Zona waktu WIB agar "hari ini" sesuai tanggal di Indonesia
+date_default_timezone_set('Asia/Jakarta');
+
+// Penanda apakah user yang login adalah superadmin
+$is_superadmin = isset($_SESSION['login']['role']) && $_SESSION['login']['role'] == 'superadmin';
+
+// Fungsi escape output agar aman dari XSS
+function h($v) {
+    return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+}
+
+// Fungsi validasi format tanggal (YYYY-MM-DD)
+function valid_date($d) {
+    $dt = DateTime::createFromFormat('Y-m-d', $d);
+    return $dt && $dt->format('Y-m-d') === $d;
+}
+
+// 1. Default: per bulan (tanggal 1 bulan berjalan sampai hari ini)
+$default_awal  = date('Y-m-01');
+$default_akhir = date('Y-m-d');
+
+// 2. Ambil filter dari URL, jika kosong/tidak valid pakai default
+$tanggal_awal  = $_GET['tanggal_awal']  ?? '';
+$tanggal_akhir = $_GET['tanggal_akhir'] ?? '';
+
+if (!valid_date($tanggal_awal))  $tanggal_awal  = $default_awal;
+if (!valid_date($tanggal_akhir)) $tanggal_akhir = $default_akhir;
+
+// Jika tanggal awal > tanggal akhir, tukar otomatis
+if ($tanggal_awal > $tanggal_akhir) {
+    [$tanggal_awal, $tanggal_akhir] = [$tanggal_akhir, $tanggal_awal];
+}
+
+// 3. Query dengan prepared statement (semua data pada rentang tanggal, tidak dibatasi per user)
+$sql = "SELECT * FROM sosialisasi
+        WHERE DATE(tanggal) BETWEEN ? AND ?
+        ORDER BY tanggal DESC, id DESC";
+
+$stmt = mysqli_prepare($connection, $sql);
+mysqli_stmt_bind_param($stmt, 'ss', $tanggal_awal, $tanggal_akhir);
+mysqli_stmt_execute($stmt);
+$result = mysqli_stmt_get_result($stmt);
+
+// Penanda apakah filter sedang berbeda dari default (untuk tombol Reset)
+$is_filtered = ($tanggal_awal !== $default_awal || $tanggal_akhir !== $default_akhir);
 ?>
+<style>
+    /* Mengunci agar section membentang minimal setinggi layar browser */
+    .analytics-section {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        background-color: #0f111a; /* Samakan dengan warna background dark project Anda jika berbeda */
+        margin-bottom: 0 !important;
+        padding-bottom: 50px;
+    }
+    .dashboard-container {
+        flex: 1;
+        width: 100%;
+    }
+    /* Memperbaiki tampilan tombol filter agar sejajar rapi */
+    .filter-wrapper form {
+        flex-wrap: wrap;
+    }
 
+    /* Tinggi select "Show entries" disamakan dengan kolom Search */
+    .dataTables_wrapper .dataTables_length select,
+    .dataTables_wrapper .dataTables_filter input {
+        height: 32px !important;
+        min-height: 32px !important;
+        padding-top: 4px !important;
+        padding-bottom: 4px !important;
+        font-size: 13px !important;
+        line-height: 1.2 !important;
+    }
+
+    /* Header tabel lebih besar dan jelas */
+    #table-1 thead th {
+        font-size: 14px !important;
+        font-weight: 700 !important;
+        color: #e6ecff !important;
+        letter-spacing: 0.2px;
+        white-space: nowrap;
+        vertical-align: middle;
+    }
+
+    /* Nopol selalu satu baris */
+    #table-1 td[data-label="Nopol"] {
+        white-space: nowrap;
+    }
+
+    /* ===== Layar laptop/desktop: area konten dilebarkan agar kolom tabel muat ===== */
+    @media (min-width: 769px) {
+        .analytics-section {
+            padding-left: 24px;
+            padding-right: 24px;
+        }
+        .dashboard-container {
+            max-width: 1800px;
+        }
+        /* Judul di kiri, tombol Tambah Data di kanan dengan lebar tetap */
+        .analytics-section .metrics-grid {
+            display: flex !important;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+        }
+        .analytics-section .metrics-grid .metric-content {
+            flex: 1 1 auto;
+        }
+        .analytics-section .metrics-grid .metric-item {
+            flex: 0 0 auto;
+            width: 220px;
+        }
+        #table-1 thead th {
+            padding: 10px 22px 10px 8px !important;
+        }
+        #table-1 tbody td {
+            padding: 8px !important;
+            font-size: 13px;
+        }
+    }
+
+    /* ===== Tampilan HP / layar kecil (desktop tidak terpengaruh) ===== */
+    @media (max-width: 768px) {
+        /* Saat kolom difokuskan, browser tidak menggulir ke balik navbar yang fixed */
+        html {
+            scroll-padding-top: 130px;
+        }
+        .analytics-section {
+            padding-bottom: 30px;
+        }
+        /* Beri jarak agar judul tidak tertutup navbar */
+        .dashboard-container {
+            padding-top: 45px;
+        }
+
+        /* Judul dan 2 tombol menu: tersusun ke bawah */
+        .analytics-section .metrics-grid {
+            grid-template-columns: 1fr !important;
+            gap: 10px !important;
+        }
+        .analytics-section .metric-content {
+            grid-column: span 1 !important;
+        }
+        .analytics-section h2 {
+            font-size: 1.5rem;
+        }
+        .analytics-section .metric-item {
+            padding: 12px !important;
+            text-align: center;
+        }
+        .analytics-section .metric-item .metric-value {
+            font-size: 14px !important;
+        }
+
+        /* Card lebih rapat */
+        .analytics-section .card {
+            border-radius: 14px !important;
+        }
+        .analytics-section .card-body {
+            padding: 12px !important;
+        }
+
+        /* Filter tanggal: Dari / s/d masing-masing satu baris, tombol sebaris */
+        .filter-wrapper form {
+            gap: 8px !important;
+        }
+        .filter-wrapper form label {
+            flex: 0 0 96px;
+            margin: 0 !important;
+        }
+        .filter-wrapper form input[type="date"] {
+            flex: 1 1 calc(100% - 112px);
+            width: auto !important;
+            min-width: 0;
+        }
+        .filter-wrapper form .btn {
+            flex: 1 1 auto;
+            justify-content: center;
+            margin-left: 0 !important;
+        }
+        /* Pastikan filter berada di atas lapisan lain & mudah disentuh di HP */
+        .filter-wrapper {
+            position: relative;
+            z-index: 5;
+        }
+        .filter-wrapper form input[type="date"] {
+            height: 40px !important;
+            font-size: 16px !important;
+            pointer-events: auto;
+            touch-action: manipulation;
+        }
+        .filter-wrapper form .btn {
+            height: 40px !important;
+            pointer-events: auto;
+        }
+
+        /* Show entries & Search rapi dan rata kiri */
+        .dataTables_length, .dataTables_filter, .dataTables_info, .dataTables_paginate,
+        .dt-length, .dt-search, .dt-info, .dt-paging {
+            float: none !important;
+            text-align: left !important;
+            margin-bottom: 8px;
+        }
+        /* Hilangkan margin/padding grid Bootstrap pada baris Show & Search agar keduanya mulai dari garis kiri yang sama */
+        .dataTables_wrapper .row {
+            margin-left: 0 !important;
+            margin-right: 0 !important;
+        }
+        .dataTables_wrapper .row > [class*="col-"] {
+            flex: 0 0 100%;
+            max-width: 100%;
+            padding-left: 0 !important;
+            padding-right: 0 !important;
+        }
+        .dataTables_wrapper .dataTables_filter,
+        .dataTables_wrapper .dataTables_length,
+        .dt-container .dt-search,
+        .dt-container .dt-length {
+            padding-left: 0 !important;
+            padding-right: 0 !important;
+            margin-left: 0 !important;
+            margin-right: 0 !important;
+        }
+        .dataTables_wrapper .dataTables_filter label,
+        .dt-container .dt-search label {
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            gap: 8px;
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100%;
+            text-align: left !important;
+            text-indent: 0 !important;
+        }
+        .dataTables_filter input, .dt-search input {
+            flex: 1;
+            width: auto !important;
+            margin: 0 !important;
+            min-width: 0;
+        }
+        .dataTables_paginate, .dt-paging {
+            overflow-x: auto;
+        }
+
+        /* Tabel diubah jadi kartu per data (tidak perlu geser ke samping) */
+        .analytics-section .table-responsive,
+        .analytics-section .dataTables_wrapper,
+        .analytics-section .dt-container {
+            width: 100% !important;
+            max-width: 100% !important;
+            overflow-x: hidden !important;
+        }
+        #table-1, #table-1 tbody {
+            display: block !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            min-width: 0 !important;
+        }
+        #table-1 thead {
+            display: none !important;
+        }
+        #table-1 tbody tr {
+            display: block !important;
+            box-sizing: border-box;
+            width: 100% !important;
+            max-width: 100% !important;
+            margin-bottom: 12px;
+            padding: 6px 12px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.04) !important;
+            overflow: hidden;
+        }
+        #table-1 tbody td {
+            display: grid !important;
+            grid-template-columns: 38% minmax(0, 1fr);
+            align-items: center;
+            column-gap: 12px;
+            min-width: 0;
+            width: auto !important;
+            padding: 7px 0 !important;
+            border: 0 !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            text-align: left !important;
+            font-size: 13px;
+            white-space: normal !important;
+            overflow-wrap: anywhere;
+        }
+        #table-1 tbody td:last-child {
+            border-bottom: 0 !important;
+        }
+        #table-1 tbody td .badge {
+            justify-self: start;
+        }
+        #table-1 tbody td::before {
+            content: attr(data-label);
+            text-align: left;
+            font-weight: 600;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.55);
+        }
+        /* Kolom Aksi: tombol di tengah, sembunyikan jika kosong */
+        #table-1 tbody td.aksi-cell {
+            display: flex !important;
+            justify-content: center;
+        }
+        #table-1 tbody td.aksi-cell::before {
+            content: none;
+        }
+        #table-1 tbody td.aksi-cell:not(:has(.btn-group)) {
+            display: none !important;
+        }
+        /* Pesan "No data available" */
+        #table-1 tbody td.dataTables_empty {
+            display: block !important;
+            text-align: center !important;
+        }
+        #table-1 tbody td.dataTables_empty::before {
+            content: none;
+        }
+    }
+</style>
 <section class="analytics-section" id="analytics">
     <div class="dashboard-container">
         <br><br>
-        <!-- Key Metrics Overview -->
-        <div class="metrics-grid">
-            <div class="">  
-                <div class="metric-value">SOSIALISASI</div>
+        
+        <div class="metrics-grid" style="align-items: center; margin-bottom: 20px;">
+            <div class="metric-content" style="grid-column: span 2;">  
+                <h2 style="background: linear-gradient(135deg, #ffffff 0%, #00ffcc 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-weight: 700; margin: 0;">
+                    SOSIALISASI
+                </h2>
             </div>
-            <div class="">  
-            </div>
-            <div class="">  
-            </div>
-            <div class="metric-item">
-                <a href="./create.php">
-                    <div class="metric-value">TAMBAH DATA</div>
+            
+            <?php if ($is_superadmin) : ?>
+            <div class="metric-item" style="padding: 15px; margin: 0;">
+                <a href="./create.php" style="text-decoration: none;">
+                    <div class="metric-value" style="font-size: 18px; color: #00ffcc;">
+                        <i class="fas fa-plus-circle fa-fw"></i> TAMBAH DATA
+                    </div>
                 </a>
             </div>
+            <?php endif; ?>
         </div>
 
-        <!-- Chart Cards -->
-        <div class="charts-grid">
-            <div class="chart-card">
-                
-            
-        <!-- Table sisfo -->
         <div class="row">
-        <div class="col-12">
-        <div class="card" data-bs-theme="dark">
-            <div class="card-body bg-dark text-white">
-            <div class="table-responsive  bg-dark">
-                <table class="table table-dark table-striped table-hover align-middle" id="table-1">
-                <thead>
-                    <tr>
-                    <th>No</th>
-                    <th>Kegiatan</th>
-                    <th>Tanggal</th>
-                    <th>Foto</th>
-                    <th style="width: 150">Aksi</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php
-                    $no_urut = 1;
-                    while ($data = mysqli_fetch_array($result)) :
-                    ?>
+            <div class="col-12">
+                <div class="card" data-bs-theme="dark" style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 20px; overflow: hidden;">
+                    <div class="card-body p-4 bg-dark text-white">
+                        
+                        <div class="filter-wrapper mb-3 pb-3" style="border-bottom: 1px solid rgba(255, 254, 254, 0.05);">
+                            <form method="GET" action="" class="d-flex align-items-center gap-2 m-0">
 
-                    <tr>
-                        <td><?= $no_urut ?></td>
-                        <td><?= $data['judul'] ?></td>
-                        <td><?= date('d/m/Y', strtotime($data['tanggal'])) ?></td>
-                        <td><?= count(json_decode($data['foto'])) ?> foto tersedia</td>
-                        <td>
-                        <?php if ($_SESSION['login']['role'] == 'admin'){ ?>
-                            <a class="btn btn-sm btn-warning" href="edit.php?id=<?= $data['id'] ?>">
-                            <i class="fas fa-edit fa-fw"></i>
-                            </a>
-                            <a class="btn btn-sm btn-danger mb-md-0 mb-1" href="delete.php?id=<?= $data['id'] ?>"
-                            onclick="return confirm('Hapus data ini?')">
-                            <i class="fas fa-trash fa-fw"></i>
-                            </a>
-                        <?php } ?>
-                        </td>
-                    </tr>
+                                <label class="filter-label text-white mb-0" style="font-size: 13px; white-space: nowrap; flex-shrink: 0; margin-right: 8px;">Tanggal Awal</label>
+                                <input type="date" name="tanggal_awal" value="<?= htmlspecialchars($tanggal_awal) ?>"
+                                       class="form-control form-control-sm text-black border-secondary"
+                                       style="background: #fff; width: 150px; font-size: 12px; height: 32px;">
 
-                    <?php
-                    $no_urut++;
-                    endwhile;
-                    ?>
-                </tbody>
-                </table>
-            </div>
+                                <label class="filter-label text-white mb-0" style="font-size: 13px; white-space: nowrap; flex-shrink: 0; margin: 0 8px 0 18px;">Tanggal Akhir</label>
+                                <input type="date" name="tanggal_akhir" value="<?= htmlspecialchars($tanggal_akhir) ?>"
+                                       class="form-control form-control-sm text-black border-secondary"
+                                       style="background: #fff; width: 150px; font-size: 12px; height: 32px;">
+
+                                <button type="submit" class="btn btn-sm btn-info fw-bold text-dark d-flex align-items-center gap-1" style="background: #00ccff; border: none; padding: 4px 14px; font-size: 12px; height: 32px; margin-left: 14px;">
+                                    <i class="fas fa-search"></i> Tampilkan
+                                </button>
+
+                                <!-- <a href="export_excel.php?tanggal_awal=<?= urlencode($tanggal_awal) ?>&tanggal_akhir=<?= urlencode($tanggal_akhir) ?>" class="btn btn-sm btn-success fw-bold text-white d-flex align-items-center gap-1" style="padding: 4px 14px; font-size: 12px; height: 32px; margin-left: 8px;">
+                                    <i class="fas fa-file-excel"></i> Download Excel
+                                </a> -->
+
+                                <?php if ($is_filtered) : ?>
+                                    <a href="index.php" class="btn btn-sm btn-outline-secondary d-flex align-items-center" style="padding: 4px 10px; font-size: 12px; height: 32px; margin-left: 8px;">
+                                        <i class="fas fa-sync-alt"></i> Reset
+                                    </a>
+                                <?php endif; ?>
+                            </form>
+                        </div>
+
+                        <div class="table-responsive bg-dark">
+                            <table class="table table-dark table-striped table-hover align-middle" id="table-1">
+                                <thead>
+                                    <tr>
+                                        <th>No</th>
+                                        <th>Kegiatan</th>
+                                        <th>Tanggal</th>
+                                        <th>Lampiran</th>
+                                        <th style="width: 120px; text-align: center;">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php
+                                    $no_urut = 1;
+                                    while ($data = mysqli_fetch_assoc($result)) :
+                                        $jml      = hitung_media($data['foto']);
+                                        $lampiran = [];
+                                        if ($jml['foto'] > 0)  $lampiran[] = $jml['foto'] . ' foto';
+                                        if ($jml['video'] > 0) $lampiran[] = $jml['video'] . ' video';
+                                        if ($jml['lain'] > 0)  $lampiran[] = $jml['lain'] . ' file';
+                                    ?>
+                                    <tr>
+                                        <td data-label="No"><?= $no_urut ?></td>
+                                        <td data-label="Kegiatan"><?= h($data['judul']) ?></td>
+                                        <td data-label="Tanggal"><?= date('d/m/Y', strtotime($data['tanggal'])) ?></td>
+                                        <td data-label="Lampiran"><?= h(implode(', ', $lampiran)) ?></td>
+                                        <td align="center" class="aksi-cell">
+                                            <div class="btn-group" role="group">
+                                                <a class="btn btn-sm btn-warning" href="edit.php?id=<?= (int) $data['id'] ?>" title="<?= $is_superadmin ? 'Edit Data' : 'Lihat Data' ?>">
+                                                    <i class="fas fa-edit"></i>
+                                                </a>
+                                                <?php if ($is_superadmin) : ?>
+                                                <a class="btn btn-sm btn-danger mb-md-0 mb-1" href="delete.php?id=<?= (int) $data['id'] ?>"
+                                                   onclick="return confirm('Hapus data <?= h(addslashes($data['judul'])) ?>?')" title="Hapus Data">
+                                                    <i class="fas fa-trash"></i>
+                                                </a>
+                                                <?php endif; ?>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    <?php
+                                        $no_urut++;
+                                    endwhile;
+                                    ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
-        </div>
+        
     </div>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
 </section>
+
+<script>
+// Bahasa Indonesia untuk DataTables (tabel dibuat ulang dengan teks Indonesia setelah semua script halaman dimuat)
+window.addEventListener('load', function () {
+    if (!window.jQuery || !jQuery.fn.DataTable) return;
+    var $tbl = jQuery('#table-1');
+    if (jQuery.fn.DataTable.isDataTable($tbl)) {
+        $tbl.DataTable().destroy();
+    }
+    $tbl.DataTable({
+        language: {
+            lengthMenu: 'Tampilkan _MENU_ entri',
+            search: 'Cari:',
+            info: 'Tampilkan _START_ sampai _END_ dari _TOTAL_ entri',
+            infoEmpty: 'Tampilkan 0 sampai 0 dari 0 entri',
+            infoFiltered: '(disaring dari _MAX_ total entri)',
+            zeroRecords: 'Tidak ada data yang cocok',
+            emptyTable: <?= json_encode('Tidak ada data pada rentang tanggal ' . date('d/m/Y', strtotime($tanggal_awal)) . ' s/d ' . date('d/m/Y', strtotime($tanggal_akhir)) . '.') ?>,
+            paginate: {
+                first: 'Pertama',
+                previous: 'Sebelumnya',
+                next: 'Selanjutnya',
+                last: 'Terakhir'
+            }
+        }
+    });
+});
+
+// Buka kalender saat kolom tanggal disentuh/diklik (cadangan untuk browser yang tidak otomatis membukanya)
+document.querySelectorAll('.filter-wrapper input[type="date"]').forEach(function (el) {
+    el.addEventListener('click', function () {
+        if (typeof el.showPicker === 'function') {
+            try { el.showPicker(); } catch (e) {}
+        }
+    });
+});
+</script>
 
 <?php
 require_once '../layout/_bottom.php';

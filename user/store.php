@@ -1,52 +1,51 @@
 <?php
-session_start();
+require_once '../helper/auth.php';
+isLogin();
 require_once '../helper/connection.php';
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 
-$username = $_POST['username'];
-$nama = $_POST['nama'];
-$password = password_hash($_POST['password'], PASSWORD_DEFAULT);
-$role = $_POST['role'];
+function selesai($status, $pesan, $tujuan = './index.php') {
+    $_SESSION['info'] = ['status' => $status, 'message' => $pesan];
+    header('Location: ' . $tujuan);
+    exit;
+}
 
-// // Ambil data file
-// $nama_file = $_FILES['foto']['name'];
-// $tmp_file  = $_FILES['foto']['tmp_name'];
-// $ukuran    = $_FILES['foto']['size'];
-// $error     = $_FILES['foto']['error'];
+// Hanya superadmin yang boleh menambah user
+$is_superadmin = isset($_SESSION['login']['role']) && $_SESSION['login']['role'] == 'superadmin';
+if (!$is_superadmin) {
+    selesai('failed', 'Anda tidak memiliki akses untuk menambah user');
+}
 
-// // Folder tujuan menyimpan file
-// $folder = "uploads/";
+$username = trim($_POST['username'] ?? '');
+$nama     = trim($_POST['nama'] ?? '');
+$password = $_POST['password'] ?? '';
+$role     = $_POST['role'] ?? '';
 
-// // Cek folder, buat jika belum ada
-// if (!is_dir($folder)) {
-//   mkdir($folder, 0777, true);
-// }
+// Validasi
+if ($username === '' || $nama === '' || $password === '') {
+    selesai('failed', 'Username, nama, dan password wajib diisi', './create.php');
+}
+if (!in_array($role, array_keys(ROLE_HOME), true)) {
+    selesai('failed', 'Role tidak valid', './create.php');
+}
 
-// // Ekstensi file yang diizinkan
-// $allowed_ext = ['jpg', 'jpeg', 'png', 'gif'];
-// $ext = strtolower(pathinfo($nama_file, PATHINFO_EXTENSION));
+// Username tidak boleh kembar
+$cek = mysqli_prepare($connection, "SELECT id FROM user WHERE username = ?");
+mysqli_stmt_bind_param($cek, 's', $username);
+mysqli_stmt_execute($cek);
+if (mysqli_num_rows(mysqli_stmt_get_result($cek)) > 0) {
+    selesai('failed', 'Username sudah dipakai', './create.php');
+}
 
-// // Validasi file
-// if ($error === 0) {
-//   if (in_array($ext, $allowed_ext)) {
-//     if ($ukuran < 2 * 1024 * 1024) { // max 2MB
-//       $nama_file_baru = uniqid() . '.' . $ext;
-//       $path = $folder . $nama_file_baru;
-//       move_uploaded_file($tmp_file, $path);
-//     }
-//   }
-// }
+$hash = password_hash($password, PASSWORD_DEFAULT);
 
-$query = mysqli_query($connection, "insert into user(username, nama, password, role) value('$username', '$nama', '$password', '$role')");
-if ($query) {
-  $_SESSION['info'] = [
-    'status' => 'success',
-    'message' => 'Berhasil menambah data'
-  ];
-  header('Location: ./index.php');
-  } else {
-  $_SESSION['info'] = [
-    'status' => 'failed',
-    'message' => mysqli_error($connection)
-  ];
-    header('Location: ./index.php');
-  }
+$stmt = mysqli_prepare($connection, "INSERT INTO user (username, nama, password, role) VALUES (?, ?, ?, ?)");
+mysqli_stmt_bind_param($stmt, 'ssss', $username, $nama, $hash, $role);
+
+if (mysqli_stmt_execute($stmt)) {
+    selesai('success', 'Berhasil menambah data');
+} else {
+    selesai('failed', mysqli_stmt_error($stmt), './create.php');
+}

@@ -1,76 +1,131 @@
 <?php
+require_once '../helper/auth.php';
+isLogin();
 require_once '../helper/connection.php';
-
-// 1. Ambil nilai filter dari URL kiriman tombol download
-$filter_bulan = isset($_GET['bulan']) ? $_GET['bulan'] : '';
-$filter_tahun = isset($_GET['tahun']) ? $_GET['tahun'] : '';
-
-// 2. Terapkan query filter yang sama persis dengan halaman utama
-$query = "SELECT ds.*, u.nama FROM distribusisurat ds JOIN user u ON ds.user_id = u.username";
-$conditions = [];
-if ($filter_bulan != '') {
-    $conditions[] = "MONTH(ds.tanggal) = '$filter_bulan'";
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
 }
-if ($filter_tahun != '') {
-    $conditions[] = "YEAR(ds.tanggal) = '$filter_tahun'";
-}
-if (count($conditions) > 0) {
-    $query .= " WHERE " . implode(' AND ', $conditions);
-}
-$query .= " ORDER BY ds.tanggal DESC";
-$result = mysqli_query($connection, $query);
 
-// 3. Set Header agar browser membaca output sebagai file unduhan Excel
+// Zona waktu WIB agar "hari ini" sesuai tanggal di Indonesia
+date_default_timezone_set('Asia/Jakarta');
+
+// Fungsi escape output
+function h($v) {
+    return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+}
+
+// Fungsi validasi format tanggal (YYYY-MM-DD)
+function valid_date($d) {
+    $dt = DateTime::createFromFormat('Y-m-d', $d);
+    return $dt && $dt->format('Y-m-d') === $d;
+}
+
+// Kolom hari bertipe teks: tampilkan sebagai tanggal jika valid, kosong jika belum diisi
+function tampil_hari($v) {
+    $v = trim((string) $v);
+    if ($v === '' || $v === '0000-00-00' || $v === '1970-01-01') return '';
+    $dt = DateTime::createFromFormat('Y-m-d', $v);
+    if ($dt && $dt->format('Y-m-d') === $v) return $dt->format('d/m/Y');
+    return $v;
+}
+
+// 1. Ambil filter tanggal (sama persis dengan halaman index)
+$default_awal  = date('Y-m-d', strtotime('monday this week'));
+$default_akhir = date('Y-m-d', strtotime('sunday this week'));
+
+$tanggal_awal  = $_GET['tanggal_awal']  ?? '';
+$tanggal_akhir = $_GET['tanggal_akhir'] ?? '';
+
+if (!valid_date($tanggal_awal))  $tanggal_awal  = $default_awal;
+if (!valid_date($tanggal_akhir)) $tanggal_akhir = $default_akhir;
+
+if ($tanggal_awal > $tanggal_akhir) {
+    [$tanggal_awal, $tanggal_akhir] = [$tanggal_akhir, $tanggal_awal];
+}
+
+// 2. Query: hanya data milik user yang sedang login (sama dengan halaman index)
+$username_login = $_SESSION['login']['username'] ?? '';
+
+$sql = "SELECT ds.*, u.nama AS nama_petugas
+        FROM distribusisurat ds
+        JOIN user u ON ds.user_id = u.username
+        WHERE DATE(ds.tanggal) BETWEEN ? AND ?
+          AND ds.user_id = ?
+        ORDER BY ds.tanggal DESC";
+
+$stmt = mysqli_prepare($connection, $sql);
+mysqli_stmt_bind_param($stmt, 'sss', $tanggal_awal, $tanggal_akhir, $username_login);
+mysqli_stmt_execute($stmt);
+$result = mysqli_stmt_get_result($stmt);
+
+// 3. Header agar browser mengunduh sebagai file Excel
 $filename = "Laporan_Distribusi_Surat_" . date('Ymd_His') . ".xls";
-header("Content-type: application/vnd-ms-excel");
+header("Content-type: application/vnd.ms-excel");
 header("Content-Disposition: attachment; filename=$filename");
 header("Pragma: no-cache");
 header("Expires: 0");
 ?>
-
+<meta charset="UTF-8">
 <table border="1">
+    <tr>
+        <td colspan="12" style="font-weight: bold;">
+            Distribusi Surat: <?= date('d/m/Y', strtotime($tanggal_awal)) ?> s/d <?= date('d/m/Y', strtotime($tanggal_akhir)) ?>
+        </td>
+    </tr>
     <thead>
         <tr style="background-color: #00ccff; font-weight: bold; text-align: center;">
             <th>No</th>
             <th>Tanggal</th>
             <th>Nopol</th>
+            <th>Nama</th>
             <th>Alamat</th>
             <th>Kecamatan</th>
             <th>Desa</th>
             <th>PKB</th>
             <th>Petugas</th>
-            <th>Hari H</th>
-            <th>Durasi Selisih</th>
+            <th>Hari Pengembalian</th>
+            <th>Durasi</th>
             <th>Hasil DL</th>
         </tr>
     </thead>
     <tbody>
         <?php
         $no_urut = 1;
+        $tgl_now = new DateTime(date('Y-m-d'));
+
         if (mysqli_num_rows($result) > 0) {
-            while ($data = mysqli_fetch_array($result)) {
-                $tanggal1 = new DateTime($data['tanggal']);
-                $tanggal2 = new DateTime($data['hari']);
-                $selisih = $tanggal1->diff($tanggal2);
+            while ($data = mysqli_fetch_assoc($result)) {
+                // Durasi: berapa hari sejak tanggal data sampai hari ini
+                $tgl_data = new DateTime(date('Y-m-d', strtotime($data['tanggal'])));
+                $umur     = (int) $tgl_data->diff($tgl_now)->format('%r%a');
+
+                if ($umur >= 1 && $umur <= 10) {
+                    $durasi = '+' . $umur;
+                } elseif ($umur > 10) {
+                    $durasi = 'lebih dari 10 hari';
+                } else {
+                    $durasi = '';
+                }
         ?>
             <tr>
                 <td align="center"><?= $no_urut ?></td>
                 <td style="vnd.ms-excel.numberformat:@"><?= date('d/m/Y', strtotime($data['tanggal'])) ?></td>
-                <td style="vnd.ms-excel.numberformat:@"><?= strtoupper($data['nopol']) ?></td>
-                <td><?= $data['alamat'] ?></td>
-                <td><?= $data['kecamatan'] ?></td>
-                <td><?= $data['desa'] ?></td>
-                <td align="right"><?= $data['pkb'] ?></td>
-                <td><?= $data['nama'] ?></td>
-                <td style="vnd.ms-excel.numberformat:@"><?= date('d/m/Y', strtotime($data['hari'])) ?></td>
-                <td align="center"><?= $selisih->days ?> Hari</td>
-                <td><?= $data['hasil_dl'] ?></td>
+                <td style="vnd.ms-excel.numberformat:@"><?= h(strtoupper($data['nopol'])) ?></td>
+                <td><?= h($data['nama']) ?></td>
+                <td><?= h($data['alamat']) ?></td>
+                <td><?= h($data['kecamatan']) ?></td>
+                <td><?= h($data['desa']) ?></td>
+                <td align="right"><?= h($data['pkb']) ?></td>
+                <td><?= h($data['nama_petugas']) ?></td>
+                <td style="vnd.ms-excel.numberformat:@"><?= h(tampil_hari($data['hari'])) ?></td>
+                <td align="center" style="vnd.ms-excel.numberformat:@"><?= $durasi ?></td>
+                <td><?= h($data['hasil_dl']) ?></td>
             </tr>
         <?php
                 $no_urut++;
             }
         } else {
-            echo '<tr><td colspan="11" align="center">Tidak ada data untuk filter ini.</td></tr>';
+            echo '<tr><td colspan="12" align="center">Tidak ada data untuk rentang tanggal ini.</td></tr>';
         }
         ?>
     </tbody>

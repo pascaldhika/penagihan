@@ -1,37 +1,64 @@
 <?php
-session_start();
+require_once '../helper/auth.php';
+isLogin();
 require_once '../helper/connection.php';
-
-$id = $_GET['id'];
-$nama_file_hapus = $_GET['nama_file'];
-
-// 1. Ambil data JSON lama dari database
-$res = mysqli_query($connection, "SELECT foto FROM gropyokan WHERE id = $id");
-$row = mysqli_fetch_assoc($res);
-$list_foto = json_decode($row['foto']);
-
-// 2. Cari nama file di dalam array dan hapus
-if (($key = array_search($nama_file_hapus, $list_foto)) !== false) {
-    unset($list_foto[$key]); // Hapus dari array
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
 }
 
-// 3. Re-index array dan ubah kembali ke JSON
+$folder_foto = 'uploads/';
+
+$is_superadmin  = isset($_SESSION['login']['role']) && $_SESSION['login']['role'] == 'superadmin';
+$username_login = $_SESSION['login']['username'] ?? '';
+
+$id = (int) ($_GET['id'] ?? 0);
+
+function kembali($status, $pesan, $id) {
+    $_SESSION['info'] = ['status' => $status, 'message' => $pesan];
+    header('Location: edit.php?id=' . $id);
+    exit;
+}
+
+// Hanya nama file (tanpa path) yang diterima
+$nama_file_hapus = basename($_GET['nama_file'] ?? '');
+
+// 1. Ambil data: superadmin boleh semua, petugas lain hanya datanya sendiri
+$sql  = "SELECT user_id, foto FROM gropyokan WHERE id = ?" . ($is_superadmin ? "" : " AND user_id = ?");
+$stmt = mysqli_prepare($connection, $sql);
+if ($is_superadmin) {
+    mysqli_stmt_bind_param($stmt, 'i', $id);
+} else {
+    mysqli_stmt_bind_param($stmt, 'is', $id, $username_login);
+}
+mysqli_stmt_execute($stmt);
+$row = mysqli_fetch_assoc(mysqli_stmt_get_result($stmt));
+
+if (!$row) {
+    kembali('failed', 'Data tidak ditemukan atau Anda tidak berhak mengubahnya', $id);
+}
+
+$list_foto = json_decode((string) $row['foto'], true);
+if (!is_array($list_foto)) {
+    $list_foto = trim((string) $row['foto']) !== '' ? [basename($row['foto'])] : [];
+}
+
+// 2. Hanya foto yang memang tercatat di data ini yang boleh dihapus
+$key = array_search($nama_file_hapus, $list_foto, true);
+if ($nama_file_hapus === '' || $key === false) {
+    kembali('failed', 'Foto tidak ditemukan pada data ini', $id);
+}
+unset($list_foto[$key]);
+
+// 3. Simpan kembali daftar foto sebagai JSON
 $json_baru = json_encode(array_values($list_foto));
+$upd = mysqli_prepare($connection, "UPDATE gropyokan SET foto = ? WHERE id = ?");
+mysqli_stmt_bind_param($upd, 'si', $json_baru, $id);
+mysqli_stmt_execute($upd);
 
-// 4. Update Database
-mysqli_query($connection, "UPDATE gropyokan SET foto = '$json_baru' WHERE id = $id");
-
-// 5. Hapus File Fisik dari Folder
-if (file_exists("uploads/" . $nama_file_hapus)) {
-    unlink("uploads/" . $nama_file_hapus);
+// 4. Hapus file fisik
+$path = $folder_foto . $nama_file_hapus;
+if (is_file($path)) {
+    unlink($path);
 }
 
-$_SESSION['info'] = [
-  'status' => 'success',
-  'message' => '✅ Foto berhasil dihapus!'
-];
-
-// Kembali ke halaman sebelumnya
-header("Location: edit.php?id=" . $id);
-exit(); // Pastikan script berhenti di sini
-?>
+kembali('success', '✅ Foto berhasil dihapus!', $id);

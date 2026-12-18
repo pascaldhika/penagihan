@@ -15,9 +15,10 @@ const IDLE_TIMEOUT = 30 * 60; // logout otomatis setelah 30 menit tidak aktif
 
 /** Halaman tujuan tiap role, relatif terhadap root aplikasi. Sesuaikan nama folder bila berbeda. */
 const ROLE_HOME = [
-    'admin'     => '/dashboard/index.php',
-    'user'      => '/dashboard/index.php',
-    'ekspedisi' => '/ekspedisi/index.php',
+    'superadmin' => '/dashboard/index.php',
+    'admin'      => '/dashboard/index.php',
+    'user'       => '/dashboard/index.php',
+    'ekspedisi'  => '/ekspedisi/index.php',
 ];
 
 function startSecureSession(): void
@@ -125,6 +126,15 @@ function requireRole(array $allowed): void
         destroySession();
         $home = loginUrl();
     }
+
+    // Cegah redirect berulang: jika halaman tujuan sama dengan halaman ini, tampilkan akses ditolak
+    $sekarang = (string)parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+    if ($sekarang === $home) {
+        http_response_code(403);
+        echo 'Akses ditolak: role Anda tidak diizinkan membuka halaman ini.';
+        exit;
+    }
+
     header('Location: ' . $home);
     exit;
 }

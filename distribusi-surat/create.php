@@ -1,7 +1,70 @@
 <?php
 require_once '../layout/_top.php';
 require_once '../helper/connection.php';
+
+// Hanya superadmin yang boleh menambah data
+$is_superadmin = isset($_SESSION['login']['role']) && $_SESSION['login']['role'] == 'superadmin';
 ?>
+
+<style>
+    /* Section memenuhi tinggi layar agar tidak ada area putih di bagian bawah */
+    .analytics-section {
+        min-height: 100vh;
+        margin-bottom: 0 !important;
+    }
+
+    /* ===== Tampilan HP / layar kecil (desktop tidak terpengaruh) ===== */
+    @media (max-width: 768px) {
+        .analytics-section {
+            padding-left: 12px !important;
+            padding-right: 12px !important;
+        }
+        .analytics-section .metric-value {
+            font-size: 18px !important;
+        }
+        .analytics-section .chart-card {
+            padding: 12px !important;
+            min-height: 0 !important;
+        }
+        .analytics-section .card-body {
+            padding: 14px !important;
+        }
+
+        /* Form: label di atas, kolom isian di bawahnya selebar layar */
+        .form-ntp,
+        .form-ntp tbody,
+        .form-ntp tr,
+        .form-ntp td {
+            display: block;
+            width: 100% !important;
+        }
+        .form-ntp {
+            border-spacing: 0 !important;
+        }
+        .form-ntp tr {
+            margin-bottom: 10px;
+        }
+        .form-ntp td {
+            padding: 3px 0 !important;
+        }
+        .form-ntp td:empty {
+            display: none;
+        }
+        .form-ntp td:first-child:not([colspan]) {
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.75);
+        }
+        /* Font 16px mencegah iPhone melakukan zoom otomatis saat mengetik */
+        .form-ntp .form-control {
+            height: 42px;
+            font-size: 16px;
+        }
+        .form-ntp .btn {
+            min-height: 40px;
+            margin-right: 6px;
+        }
+    }
+</style>
 
 <section class="analytics-section" id="analytics">
     <div class="dashboard-container">
@@ -13,33 +76,44 @@ require_once '../helper/connection.php';
             </div>
         </div>
 
+        <?php if (!$is_superadmin) : ?>
+            <div class="alert alert-danger">Anda tidak memiliki akses untuk menambah data.</div>
+            <a href="./index.php" class="btn btn-light">Kembali</a>
+        <?php else : ?>
+
         <!-- Chart Cards -->
         <div class="charts-grid">
             <div class="chart-card">
-                
-            
-        <!-- Table sisfo -->
+
+        <!-- Form upload -->
         <div class="row">
         <div class="col-12">
         <div class="card" data-bs-theme="dark">
             <div class="card-body bg-dark text-white">
                 <form action="./store.php" method="POST" enctype="multipart/form-data">
-                    <table cellpadding="8" class="w-100">
+                    <table cellpadding="8" class="w-100 form-ntp">
 
                     <tr>
-                        <td>Data</td>
+                        <td style="width: 200px;">Data</td>
                         <td><input class="form-control" type="file" name="file_excel" accept=".xls,.xlsx" required></td>
                     </tr>
+                    <tr>
                         <td></td>
-                        <td></br>
+                        <td>
+                            <br>
                             <!-- Link download template -->
                             <a href="template_excel_distribusi.xlsx" download>
                                 📥 Download Template Excel
                             </a>
+                            <div class="mt-2 text-white-50" style="font-size: 12px;">
+                                Urutan kolom: Tanggal, Nopol, Nama, Alamat, Kecamatan, Desa, PKB, NIP Petugas, Hari Pengembalian, Hasil DL.
+                                Kolom NIP Petugas harus berisi username yang terdaftar dan diformat sebagai Teks agar NIP tidak berubah. Hari Pengembalian dan Hasil DL boleh dikosongkan.
+                            </div>
                         </td>
                     </tr>
-                    
+
                     <tr>
+                        <td></td>
                         <td>
                             <input class="btn btn-primary" type="submit" name="upload" value="Simpan">
                             <a href="./index.php" class="btn btn-light">Kembali</a>
@@ -51,22 +125,13 @@ require_once '../helper/connection.php';
             </div>
         </div>
         </div>
+        </div>
+
+            </div>
+        </div>
+
+        <?php endif; ?>
     </div>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    <br>
-    
 </section>
 
 <?php

@@ -1,58 +1,75 @@
 <?php
-session_start();
+require_once '../helper/auth.php';
+isLogin();
 require_once '../helper/connection.php';
-
-$id = $_POST['id'];
-$username = $_POST['username'];
-$nama = $_POST['nama'];
-$role = $_POST['role'];
-
-// // Ambil data file
-// $nama_file = $_FILES['foto']['name'];
-// $tmp_file  = $_FILES['foto']['tmp_name'];
-// $ukuran    = $_FILES['foto']['size'];
-// $error     = $_FILES['foto']['error'];
-
-// // Folder tujuan menyimpan file
-// $folder = "uploads/";
-
-// // Cek folder, buat jika belum ada
-// if (!is_dir($folder)) {
-//   mkdir($folder, 0777, true);
-// }
-
-// // Ekstensi file yang diizinkan
-// $allowed_ext = ['jpg', 'jpeg', 'png', 'gif'];
-// $ext = strtolower(pathinfo($nama_file, PATHINFO_EXTENSION));
-
-// // Validasi file
-// if ($error === 0) {
-//   if (in_array($ext, $allowed_ext)) {
-//     if ($ukuran < 2 * 1024 * 1024) { // max 2MB
-//       $nama_file_baru = uniqid() . '.' . $ext;
-//       $path = $folder . $nama_file_baru;
-//       move_uploaded_file($tmp_file, $path);
-//     }
-//   }
-// }
-
-if (!empty($_POST['password'])) {
-  $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
-  $query = mysqli_query($connection, "UPDATE user SET nama = '$nama', password = '$password', role = '$role' WHERE id = '$id'");
-} else{
-  $query = mysqli_query($connection, "UPDATE user SET nama = '$nama', role = '$role' WHERE id = '$id'");
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
 }
 
-if ($query) {
-  $_SESSION['info'] = [
-    'status' => 'success',
-    'message' => 'Berhasil mengubah data'
-  ];
-  header('Location: ./index.php');
+$is_superadmin  = isset($_SESSION['login']['role']) && $_SESSION['login']['role'] == 'superadmin';
+$username_login = $_SESSION['login']['username'] ?? '';
+
+function selesai($status, $pesan, $tujuan = './index.php') {
+    $_SESSION['info'] = ['status' => $status, 'message' => $pesan];
+    header('Location: ' . $tujuan);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Location: ./index.php');
+    exit;
+}
+
+$id       = (int) ($_POST['id'] ?? 0);
+$nama     = trim($_POST['nama'] ?? '');
+$password = $_POST['password'] ?? '';
+$role_in  = $_POST['role'] ?? '';
+
+// Ambil data user yang akan diubah
+$cek = mysqli_prepare($connection, "SELECT id, username, role FROM user WHERE id = ?");
+mysqli_stmt_bind_param($cek, 'i', $id);
+mysqli_stmt_execute($cek);
+$target = mysqli_fetch_assoc(mysqli_stmt_get_result($cek));
+
+if (!$target) {
+    selesai('failed', 'Data tidak ditemukan');
+}
+
+$akun_sendiri = ($target['username'] === $username_login);
+
+// User biasa hanya boleh mengubah akunnya sendiri
+if (!$is_superadmin && !$akun_sendiri) {
+    selesai('failed', 'Anda tidak berhak mengubah user ini');
+}
+
+if ($nama === '') {
+    selesai('failed', 'Nama wajib diisi', './edit.php?id=' . $id);
+}
+
+// Role hanya bisa diubah superadmin, dan tidak untuk akunnya sendiri
+$role = $target['role'];
+if ($is_superadmin && !$akun_sendiri) {
+    if (!in_array($role_in, array_keys(ROLE_HOME), true)) {
+        selesai('failed', 'Role tidak valid', './edit.php?id=' . $id);
+    }
+    $role = $role_in;
+}
+
+if ($password !== '') {
+    $hash = password_hash($password, PASSWORD_DEFAULT);
+    $stmt = mysqli_prepare($connection, "UPDATE user SET nama = ?, password = ?, role = ? WHERE id = ?");
+    mysqli_stmt_bind_param($stmt, 'sssi', $nama, $hash, $role, $id);
 } else {
-  $_SESSION['info'] = [
-    'status' => 'failed',
-    'message' => mysqli_error($connection)
-  ];
-  header('Location: ./index.php');
+    $stmt = mysqli_prepare($connection, "UPDATE user SET nama = ?, role = ? WHERE id = ?");
+    mysqli_stmt_bind_param($stmt, 'ssi', $nama, $role, $id);
+}
+
+if (mysqli_stmt_execute($stmt)) {
+    // Jika mengubah akun sendiri, nama di navbar ikut diperbarui
+    if ($akun_sendiri) {
+        $_SESSION['login']['nama'] = $nama;
+    }
+    selesai('success', 'Berhasil mengubah data');
+} else {
+    selesai('failed', mysqli_stmt_error($stmt), './edit.php?id=' . $id);
 }
