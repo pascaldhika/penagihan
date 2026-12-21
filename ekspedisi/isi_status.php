@@ -488,26 +488,7 @@ header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: 
 
     <script src="../assets/vendor/leaflet/leaflet.js"></script>
     <script src="../assets/js/maps_picker.js"></script>
+    <script src="../assets/js/konfirmasi_simpan.js"></script>
     <script src="../assets/js/isi_status.js"></script>
-    <script>
-        document.addEventListener('click', function (e) {
-            const tombol = e.target.closest('#submitBtn');
-            if (!tombol) return;
-
-            const status = document.getElementById('status').value;
-            // Status belum dipilih: biarkan validasi yang sudah ada menanganinya
-            if (!status) return;
-
-            const yakin = window.confirm(
-                'Simpan status "' + status + '"?\n\nData yang sudah disimpan tidak bisa diubah lagi.'
-            );
-
-            if (!yakin) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-            }
-        }, true);
-    </script>
-
 </body>
 </html>
