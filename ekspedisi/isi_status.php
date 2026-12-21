@@ -451,7 +451,7 @@ header("Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: 
                     </span>
                 </label>
                 <div class="thumbs" id="fotoList" hidden></div>
-                <input class="file-input" type="file" id="foto" name="foto[]" accept="image/*" capture="environment" multiple required>
+                <input class="file-input" type="file" id="foto" name="foto[]" accept="image/*" multiple required>
                 <p class="hint" id="fotoInfo">JPG, PNG, atau WebP. Maksimal 5 foto, otomatis dikecilkan sebelum diunggah.</p>
             </div>
 
