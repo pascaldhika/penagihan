@@ -28,7 +28,7 @@ const KOLOM = [
     'lat'      => 'latitude',
     'lng'      => 'longitude',
     'akurasi'  => 'akurasi_gps',
-    'tgl_dl'   => 'tgl_dl',
+    'tanggal_dl'   => 'tanggal_dl',
     'ekspedisi_id' => 'ekspedisi_id'
 ];
 
@@ -281,7 +281,7 @@ if ($error === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         // Update (atomik: hanya jika masih milik user & belum terisi)
         $sql = "UPDATE $T SET $cH = ?, " . ident(KOLOM['no_hp']) . " = ?, " . ident(KOLOM['foto']) . " = ?, "
              . ident(KOLOM['lat']) . " = ?, " . ident(KOLOM['lng']) . " = ?, " . ident(KOLOM['akurasi']) . " = ?, "
-             . ident(KOLOM['tgl_dl']) . " = NOW() WHERE $cI = ? AND $cE = ? AND ($cH IS NULL OR TRIM($cH) = '')";
+             . ident(KOLOM['tanggal_dl']) . " = NOW() WHERE $cI = ? AND $cE = ? AND ($cH IS NULL OR TRIM($cH) = '')";
         $up = $connection->prepare($sql);
         $up->bind_param('sssddiss', $status, $hp, $fotoJson, $lat, $lng, $akurasi, $id, $username);
         $up->execute();
