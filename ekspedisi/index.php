@@ -12,7 +12,7 @@ header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame
 /* =========================================================================
  * KONFIGURASI — sesuaikan dengan nama tabel/kolom di database Anda
  * ========================================================================= */
-const TABEL = 'distribusisurat';
+const TABEL = 'ntpcetakulang';
 const KOLOM = [
     'id'           => 'id',
     'tanggal'      => 'tanggal',

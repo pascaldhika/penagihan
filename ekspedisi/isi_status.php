@@ -17,7 +17,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 /* =========================================================================
  * KONFIGURASI
  * ========================================================================= */
-const TABEL = 'distribusisurat';
+const TABEL = 'ntpcetakulang';
 const KOLOM = [
     'id'       => 'id',
     'user_id'  => 'user_id',
