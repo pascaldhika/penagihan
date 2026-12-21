@@ -19,7 +19,7 @@ const KOLOM = [
     'nopol'        => 'nopol',
     'user_id'      => 'user_id',
     'ekspedisi_id' => 'ekspedisi_id',
-    'hasil_dl'     => 'hasil_dl',
+    'status'     => 'status',
 ];
 
 /* Sumber nama & alamat: database lain di server yang sama */
@@ -93,7 +93,7 @@ try {
     $cT = ident(KOLOM['tanggal']);
     $cP = ident(KOLOM['nopol']);
     $cE = ident(KOLOM['ekspedisi_id']);
-    $cH = ident(KOLOM['hasil_dl']);
+    $cH = ident(KOLOM['status']);
 
     // 1) Surat dari database utama
     $st = $connection->prepare(

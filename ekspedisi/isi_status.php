@@ -22,7 +22,7 @@ const KOLOM = [
     'id'       => 'id',
     'user_id'  => 'user_id',
     'nopol'    => 'nopol',
-    'hasil_dl' => 'hasil_dl',
+    'status' => 'status',
     'no_hp'    => 'no_hp',
     'foto'     => 'foto',
     'lat'      => 'latitude',
@@ -127,7 +127,7 @@ $csrf = (string)$_SESSION['csrf_dl'];
 $T  = ident(TABEL);
 $cI = ident(KOLOM['id']);
 $cE = ident(KOLOM['ekspedisi_id']);
-$cH = ident(KOLOM['hasil_dl']);
+$cH = ident(KOLOM['status']);
 $cP = ident(KOLOM['nopol']);
 
 mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
@@ -191,7 +191,7 @@ if ($error === '' && !$row) {
     redirect(HALAMAN_DAFTAR);
 }
 // Sudah pernah diisi: kembali ke daftar
-if ($row && trim((string)($row[KOLOM['hasil_dl']] ?? '')) !== '') {
+if ($row && trim((string)($row[KOLOM['status']] ?? '')) !== '') {
     redirect(HALAMAN_DAFTAR);
 }
 
