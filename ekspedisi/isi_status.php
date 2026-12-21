@@ -45,7 +45,7 @@ const KOLOM_VEHICLES = [
 ];
 
 const HALAMAN_DAFTAR = 'index.php';
-const DIR_FOTO = __DIR__ . '/uploads';   // ekspedisi/uploads/dl
+const DIR_FOTO = __DIR__ . '/../ntpcetakulang/uploads';   // root_project/ntpcetakulang/uploads
 const MAKS_FOTO      = 5 * 1024 * 1024;              // 5 MB
 const MAKS_JUMLAH_FOTO = 5;
 
