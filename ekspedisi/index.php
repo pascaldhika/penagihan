@@ -23,7 +23,6 @@ const KOLOM = [
 ];
 
 /* Sumber nama & alamat: database lain di server yang sama */
-const DB_VEHICLES    = 'pak-samson';
 const TABEL_VEHICLES = 'vehicles';
 const KOLOM_VEHICLES = [
     'nopol'     => 'plate_number',
@@ -53,15 +52,6 @@ function ident(string $v): string
 {
     if (!preg_match('/^[A-Za-z0-9_]+$/', $v)) {
         throw new RuntimeException('Konfigurasi tabel/kolom tidak valid.');
-    }
-    return '`' . $v . '`';
-}
-
-/** Nama database boleh mengandung tanda hubung (di-backtick supaya aman). */
-function identDb(string $v): string
-{
-    if (!preg_match('/^[A-Za-z0-9_-]+$/', $v)) {
-        throw new RuntimeException('Konfigurasi database tidak valid.');
     }
     return '`' . $v . '`';
 }
@@ -105,59 +95,89 @@ try {
     $cE = ident(KOLOM['ekspedisi_id']);
     $cH = ident(KOLOM['hasil_dl']);
 
-    $V  = identDb(DB_VEHICLES) . '.' . ident(TABEL_VEHICLES);
-    $vP = ident(KOLOM_VEHICLES['nopol']);
-    $vN = ident(KOLOM_VEHICLES['nama']);
-    $vA = ident(KOLOM_VEHICLES['alamat']);
-    $vR = ident(KOLOM_VEHICLES['rt']);
-    $vW = ident(KOLOM_VEHICLES['rw']);
-    $vD = ident(KOLOM_VEHICLES['desa']);
-    $vK = ident(KOLOM_VEHICLES['kecamatan']);
-
-    // Alamat lengkap: "address, RT 003, RW 005". Bagian yang kosong/NULL dilewati otomatis.
-    $alamatExpr = "CONCAT_WS(', ',
-                        NULLIF(TRIM(v.$vA), ''),
-                        CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', TRIM(v.$vR)) END,
-                        CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', TRIM(v.$vW)) END
-                    )";
-
-    // Alamat untuk Google Maps: jalan, RT, RW, desa, kecamatan (bagian kosong dilewati)
-    $mapsExpr = "CONCAT_WS(', ',
-                    NULLIF(TRIM(v.$vA), ''),
-                    CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', LPAD(TRIM(v.$vR), 2, '0')) END,
-                    CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', LPAD(TRIM(v.$vW), 2, '0')) END,
-                    NULLIF(TRIM(v.$vD), ''),
-                    NULLIF(TRIM(v.$vK), '')
-                )";
-
-    // Milik user yang login DAN hasil_dl masih kosong
-    $where  = "d.$cE = ? AND (d.$cH IS NULL OR TRIM(d.$cH) = '')";
-    $types  = 's';
-    $params = [$username];
-    if ($q !== '') {
-        $like   = '%' . addcslashes($q, '\\%_') . '%';
-        $where .= " AND (d.$cP LIKE ? OR v.$vN LIKE ? OR $alamatExpr LIKE ?)";
-        $types .= 'sss';
-        array_push($params, $like, $like, $like);
-    }
-
-    $sql = "SELECT d.$cI AS id, d.$cT AS tanggal, d.$cP AS nopol,
-                   v.$vN AS nama,
-                   $alamatExpr AS alamat,
-                   $mapsExpr   AS alamat_maps
-            FROM $T d
-            LEFT JOIN $V v
-                   ON v.$vP = REPLACE(d.$cP, ' ', '')
-            WHERE $where
-            ORDER BY d.$cT DESC";
-
-    $st = $connection->prepare($sql);
-    $st->bind_param($types, ...$params);
+    // 1) Surat dari database utama
+    $st = $connection->prepare(
+        "SELECT d.$cI AS id, d.$cT AS tanggal, d.$cP AS nopol
+         FROM $T d
+         WHERE d.$cE = ? AND (d.$cH IS NULL OR TRIM(d.$cH) = '')
+         ORDER BY d.$cT DESC"
+    );
+    $st->bind_param('s', $username);
     $st->execute();
     $rows = $st->get_result()->fetch_all(MYSQLI_ASSOC);
     $st->close();
+
+    // 2) Data kendaraan dari database kedua
+    $kunci = static fn($n): string => mb_strtoupper(str_replace(' ', '', (string)$n));
+    $plat  = array_values(array_unique(array_filter(
+        array_map(static fn($r) => $kunci($r['nopol']), $rows)
+    )));
+    $kendaraan = [];
+
+    if ($plat) {
+        $V  = ident(TABEL_VEHICLES);
+        $vP = ident(KOLOM_VEHICLES['nopol']);
+        $vN = ident(KOLOM_VEHICLES['nama']);
+        $vA = ident(KOLOM_VEHICLES['alamat']);
+        $vR = ident(KOLOM_VEHICLES['rt']);
+        $vW = ident(KOLOM_VEHICLES['rw']);
+        $vD = ident(KOLOM_VEHICLES['desa']);
+        $vK = ident(KOLOM_VEHICLES['kecamatan']);
+
+        $alamatExpr = "CONCAT_WS(', ',
+            NULLIF(TRIM(v.$vA), ''),
+            CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', TRIM(v.$vR)) END,
+            CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', TRIM(v.$vW)) END
+        )";
+
+        $mapsExpr = "CONCAT_WS(', ',
+            NULLIF(TRIM(v.$vA), ''),
+            CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', LPAD(TRIM(v.$vR), 2, '0')) END,
+            CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', LPAD(TRIM(v.$vW), 2, '0')) END,
+            NULLIF(TRIM(v.$vD), ''),
+            NULLIF(TRIM(v.$vK), '')
+        )";
+
+        $tanda = implode(',', array_fill(0, count($plat), '?'));
+        $dbV   = koneksiVehicles();
+        $st    = $dbV->prepare(
+            "SELECT v.$vP AS nopol, v.$vN AS nama,
+                    $alamatExpr AS alamat, $mapsExpr AS alamat_maps
+             FROM $V v
+             WHERE v.$vP IN ($tanda)"
+        );
+        $st->bind_param(str_repeat('s', count($plat)), ...$plat);
+        $st->execute();
+        foreach ($st->get_result() as $v) {
+            $kendaraan[$kunci($v['nopol'])] = $v;
+        }
+        $st->close();
+        $dbV->close();
+    }
+
+    // 3) Gabungkan
+    foreach ($rows as &$r) {
+        $v = $kendaraan[$kunci($r['nopol'])] ?? [];
+        $r['nama']        = $v['nama'] ?? '';
+        $r['alamat']      = $v['alamat'] ?? '';
+        $r['alamat_maps'] = $v['alamat_maps'] ?? '';
+    }
+    unset($r);
+
+    // 4) Pencarian nopol, nama, atau alamat
+    if ($q !== '') {
+        $rows = array_values(array_filter($rows, static function (array $r) use ($q): bool {
+            foreach (['nopol', 'nama', 'alamat'] as $k) {
+                if (mb_stripos((string)$r[$k], $q) !== false) {
+                    return true;
+                }
+            }
+            return false;
+        }));
+    }
 } catch (Throwable $ex) {
     error_log('[ekspedisi] ' . $ex->getMessage());
+    $rows  = [];
     $error = 'Data surat belum bisa dimuat. Coba muat ulang halaman.';
 }
 

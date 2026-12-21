@@ -33,7 +33,6 @@ const KOLOM = [
 ];
 
 /* Sumber nama & alamat: database lain di server yang sama */
-const DB_VEHICLES    = 'pak-samson';
 const TABEL_VEHICLES = 'vehicles';
 const KOLOM_VEHICLES = [
     'nopol'     => 'plate_number',
@@ -137,37 +136,54 @@ $row   = null;
 $error = '';
 
 try {
-    $V  = identDb(DB_VEHICLES) . '.' . ident(TABEL_VEHICLES);
-    $vP = ident(KOLOM_VEHICLES['nopol']);
-    $vN = ident(KOLOM_VEHICLES['nama']);
-    $vA = ident(KOLOM_VEHICLES['alamat']);
-    $vR = ident(KOLOM_VEHICLES['rt']);
-    $vW = ident(KOLOM_VEHICLES['rw']);
-    $vD = ident(KOLOM_VEHICLES['desa']);
-    $vK = ident(KOLOM_VEHICLES['kecamatan']);
-
-    // Alamat lengkap: "address, RT 02, RW 01" (bagian kosong dilewati)
-    $alamatExpr = "CONCAT_WS(', ',
-                        NULLIF(TRIM(v.$vA), ''),
-                        CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', LPAD(TRIM(v.$vR), 2, '0')) END,
-                        CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', LPAD(TRIM(v.$vW), 2, '0')) END
-                    )";
-
-    // Hanya surat milik user yang login
+    // 1) Surat dari database utama, hanya milik user yang login
     $st = $connection->prepare(
-        "SELECT d.*, v.$vN AS _nama, $alamatExpr AS _alamat,
-                v.$vD AS _desa, v.$vK AS _kecamatan
-         FROM $T d
-         LEFT JOIN $V v ON v.$vP = REPLACE(d.$cP, ' ', '')
-         WHERE d.$cI = ? AND d.$cE = ?
-         LIMIT 1"
+        "SELECT d.* FROM $T d WHERE d.$cI = ? AND d.$cE = ? LIMIT 1"
     );
     $st->bind_param('ss', $id, $username);
     $st->execute();
     $row = $st->get_result()->fetch_assoc();
     $st->close();
+
+    // 2) Nama & alamat dari database kendaraan (koneksi terpisah)
+    if ($row) {
+        $V  = ident(TABEL_VEHICLES);
+        $vP = ident(KOLOM_VEHICLES['nopol']);
+        $vN = ident(KOLOM_VEHICLES['nama']);
+        $vA = ident(KOLOM_VEHICLES['alamat']);
+        $vR = ident(KOLOM_VEHICLES['rt']);
+        $vW = ident(KOLOM_VEHICLES['rw']);
+        $vD = ident(KOLOM_VEHICLES['desa']);
+        $vK = ident(KOLOM_VEHICLES['kecamatan']);
+
+        // Alamat lengkap: "address, RT 02, RW 01" (bagian kosong dilewati)
+        $alamatExpr = "CONCAT_WS(', ',
+            NULLIF(TRIM(v.$vA), ''),
+            CASE WHEN NULLIF(TRIM(v.$vR), '') IS NULL THEN NULL ELSE CONCAT('RT ', LPAD(TRIM(v.$vR), 2, '0')) END,
+            CASE WHEN NULLIF(TRIM(v.$vW), '') IS NULL THEN NULL ELSE CONCAT('RW ', LPAD(TRIM(v.$vW), 2, '0')) END
+        )";
+
+        $plat = str_replace(' ', '', (string)$row[KOLOM['nopol']]);
+        $dbV  = koneksiVehicles();
+        $st   = $dbV->prepare(
+            "SELECT v.$vN AS _nama, $alamatExpr AS _alamat,
+                    v.$vD AS _desa, v.$vK AS _kecamatan
+             FROM $V v
+             WHERE v.$vP = ?
+             LIMIT 1"
+        );
+        $st->bind_param('s', $plat);
+        $st->execute();
+        $kendaraan = $st->get_result()->fetch_assoc();
+        $st->close();
+        $dbV->close();
+
+        // Gabungkan; jika nopol tidak ditemukan, isinya kosong
+        $row += $kendaraan ?: ['_nama' => '', '_alamat' => '', '_desa' => '', '_kecamatan' => ''];
+    }
 } catch (Throwable $ex) {
     error_log('[isi_status] ' . $ex->getMessage());
+    $row   = null;
     $error = 'Data surat belum bisa dimuat. Coba muat ulang halaman.';
 }
 
