@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 require_once '../helper/auth.php';
 require_once '../helper/connection.php';
+require_once '../helper/notifikasi_email.php';
+
 isLogin();
 requireRole(['ekspedisi']);
 
@@ -293,6 +295,19 @@ if ($error === '' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         unset($_SESSION['csrf_dl']);
+        session_write_close();
+
+        kirimNotifikasiStatus($connection, $id, [
+            'Nopol'        => mb_strtoupper(trim((string)$row[KOLOM['nopol']])),
+            'Nama pemilik' => $row['_nama'] ?? '',
+            'Alamat'       => $row['_alamat'] ?? '',
+            'Status'       => $status,
+            'No. HP'       => $hp,
+            'Diisi oleh'   => $nama,
+            'Waktu'        => date('d-m-Y H:i') . ' WIB',
+            'Lokasi'       => "https://www.google.com/maps?q=$lat,$lng",
+        ]);
+
         redirect(HALAMAN_DAFTAR . '?saved=1');
     } catch (RuntimeException $ex) {
         $error = $ex->getMessage();
