@@ -14,7 +14,7 @@ try {
     $st = $connection->prepare(
         "SELECT d.id, d.nopol, d.user_id, u.id AS id_user, u.email
          FROM ntpcetakulang d
-         LEFT JOIN `user` u ON u.id = d.user_id
+         LEFT JOIN `user` u ON u.username = d.user_id
          WHERE d.id = ?"
     );
     $st->bind_param('s', $id);
