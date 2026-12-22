@@ -6,7 +6,7 @@ use PHPMailer\PHPMailer\PHPMailer;
 require_once __DIR__ . '/../vendor/autoload.php';
 
 /**
- * Kirim email ke petugas pemilik data ntpcetakulang (ntpcetakulang.user_id = user.id).
+ * Kirim email ke petugas pemilik data ntpcetakulang (ntpcetakulang.user_id = user.username).
  * Tidak pernah melempar exception: kegagalan email hanya dicatat di error_log,
  * supaya tidak membatalkan data yang sudah tersimpan.
  */
